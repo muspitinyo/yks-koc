@@ -366,7 +366,8 @@ V.bugun = async el => {
   else if (!it) title = 'Program bitti';
   else if (it.type === 'ders') title = `Bugün · Ders ${it.n}`;
   else title = `Bugün · Tekrar günü`;
-  const todaySub = all.length ? `${doneCount}/${all.length} görev · <span data-clock-today>${fmtMin(dayMs(today))}</span>${carry.length ? ` · ${carry.length} devreden` : ''}`
+  const topics = it && it.type === 'ders' ? `${esc(todays[1].konu)} · ${esc(todays[2].konu)}<br>` : '';
+  const todaySub = all.length ? `${topics}${doneCount}/${all.length} görev · <span data-clock-today>${fmtMin(dayMs(today))}</span>${carry.length ? ` · ${carry.length} devreden` : ''}`
     : (today < S.settings.start ? `Program ${fmtShort(S.settings.start)} başlıyor` : 'Görev yok');
 
   const todayBody = all.length ? `
@@ -387,11 +388,11 @@ V.bugun = async el => {
       <span class="pill">📘 <b>${lessonsDone}</b>/${PROGRAM.length}</span>
     </div>
     <div class="greet"><h1>Merhaba Şef</h1><div class="muted small">${fmtLong(today)}</div></div>
-    <div class="group">
-      ${section('dun', '↺', 'Dün', ysum ? esc(ysum.short.replace(/^Dün: /, '')) : fmtLong(y), yBody)}
-      ${section('bugun', '●', esc(title), todaySub, todayBody)}
-      ${section('not', '✎', 'Gün sonu notu', todayNote ? esc((todayNote.text || 'Fotoğraflı not').slice(0, 60)) : 'Henüz yazılmadı', '', { href: `#/not/${today}` })}
-      ${section('hafta', '▦', 'Bu hafta', `${wkTasks.filter(t => S.done[t.id]).length}/${wkTasks.length} görev · ${fmtMin(dayMs(wk.start, wk.end))}`, '', { href: `#/hafta/${wk.end}` })}
+    <div class="cards">
+      ${section('dun', '🗓️', 'Dün', ysum ? esc(ysum.text.replace(/^Dün \([^)]*\)\s*/, '').replace(/^./, c => c.toLocaleUpperCase('tr'))) : fmtLong(y), yBody)}
+      ${section('bugun', '📚', esc(title), todaySub, todayBody)}
+      ${section('not', '📝', 'Gün sonu notu', todayNote ? esc((todayNote.text || 'Fotoğraflı not').slice(0, 120)) : 'Henüz yazılmadı. Ne öğrendin, nerede zorlandın?', '', { href: `#/not/${today}` })}
+      ${section('hafta', '📊', 'Bu hafta', `${wkTasks.filter(t => S.done[t.id]).length}/${wkTasks.length} görev · ${fmtMin(dayMs(wk.start, wk.end))}<br>Konular, yanlışlar ve notlar · ${GUNLER[S.settings.rev]} tekrar`, '', { href: `#/hafta/${wk.end}` })}
     </div>
   `;
   el.addEventListener('toggle', e => {

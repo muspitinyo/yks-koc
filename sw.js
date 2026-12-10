@@ -1,5 +1,5 @@
 // YKS Koçum service worker: çevrimdışı çalışma ve bildirimler
-const VERSION = 'v6';
+const VERSION = 'v7';
 importScripts('program.js', 'summary.js');
 const CACHE = 'yks-koc-' + VERSION;
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'program.js', 'config.js', 'summary.js', 'manifest.webmanifest',
