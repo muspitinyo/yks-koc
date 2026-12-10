@@ -337,6 +337,14 @@ async function openWrong(id, after) {
 // ---------- Ekranlar ----------
 const V = {};
 
+// Açık/kapalı bölümler hatırlanır
+const openSecs = () => { try { return JSON.parse(localStorage.getItem('openSecs') || '{}'); } catch { return {}; } };
+function section(key, icon, title, sub, body, opts = {}) {
+  if (opts.href) return `<a class="sec-row" href="${opts.href}"><span class="sec-ic">${icon}</span><span class="grow"><span class="sec-t">${title}</span><span class="sec-s">${sub}</span></span><span class="chev">›</span></a>`;
+  return `<details class="sec" data-sec="${key}" ${openSecs()[key] ? 'open' : ''}><summary class="sec-row"><span class="sec-ic">${icon}</span>
+    <span class="grow"><span class="sec-t">${title}</span><span class="sec-s">${sub}</span></span><span class="chev">›</span></summary><div class="sec-body">${body}</div></details>`;
+}
+
 V.bugun = async el => {
   const today = todayStr(), y = addDays(today, -1);
   const it = CAL.byDate[today];
@@ -346,50 +354,50 @@ V.bugun = async el => {
   const all = [...carry, ...todays];
   const doneCount = all.filter(t => S.done[t.id]).length;
   const yRows = statsByTopic(y, y);
-  const yTasks = tasksOnDate(y);
   const yNote = await DB.get('notes', y);
   const todayNote = await DB.get('notes', today);
   const lessonsDone = CAL.days.filter(d => d.type === 'ders' && tasksOf(d).every(t => S.done[t.id])).length;
-
   const ysum = yksYesterday(S, PROGRAM, today);
-  let title = '';
-  if (today < S.settings.start) title = `Program ${fmtLong(S.settings.start)} başlıyor`;
+  const wk = weekOf(today);
+  const wkTasks = CAL.days.filter(d => d.date >= wk.start && d.date <= wk.end).flatMap(tasksOf);
+
+  let title = 'Bugün';
+  if (today < S.settings.start) title = 'Bugün';
   else if (!it) title = 'Program bitti';
-  else if (it.type === 'ders') title = `Ders ${it.n} / ${PROGRAM.length}`;
-  else title = `Tekrar günü (${it.k})`;
+  else if (it.type === 'ders') title = `Bugün · Ders ${it.n}`;
+  else title = `Bugün · Tekrar günü`;
+  const todaySub = all.length ? `${doneCount}/${all.length} görev · <span data-clock-today>${fmtMin(dayMs(today))}</span>${carry.length ? ` · ${carry.length} devreden` : ''}`
+    : (today < S.settings.start ? `Program ${fmtShort(S.settings.start)} başlıyor` : 'Görev yok');
+
+  const todayBody = all.length ? `
+      <div class="small muted pad-x">${doneCount === all.length ? 'Hepsi bitti, bugün seriye sayıldı 🔥' : 'Hepsi bitince gün seriye sayılır.'}</div>
+      ${carry.length ? `<div class="sub-h">Devreden</div>${carry.map(t => taskCard(t, today)).join('')}` : ''}
+      ${carry.length && todays.length ? '<div class="sub-h">Bugünün görevleri</div>' : ''}
+      ${todays.map(t => taskCard(t, today)).join('')}`
+    : `<p class="muted small pad-x">${today < S.settings.start ? `Program ${fmtLong(S.settings.start)} başlıyor. Görevlerin burada çıkacak.` : 'Bugün için görev yok.'}</p>`;
+
+  const yBody = `${ysum ? `<p class="pad-x" style="margin-top:0">${esc(ysum.text)}</p>` : ''}
+      <div class="pad-x">${sumTable(yRows, 'Dün soru girişi yok.')}</div>
+      ${yNote ? `<a class="link-row" href="#/not/${y}">Dünün notu ›</a>` : ''}`;
 
   el.innerHTML = `
-    <div class="row between"><h1>Merhaba Şef</h1><span class="muted small">${fmtLong(today)}</span></div>
-    ${ysum ? `<div class="card coach"><div class="small"><b>Dünün hatırlatması</b></div>${esc(ysum.text)}</div>` : ''}
-    <div class="hero">
-      <div class="stat blue"><div class="num">${daysToExam()}</div><div class="lbl">gün kaldı · TYT 19 Haziran 2027</div></div>
-      <div class="stat"><div class="num">🔥 ${cur}</div><div class="lbl">günlük seri · en iyi ${best}</div></div>
+    <div class="pills">
+      <span class="pill">⏳ <b>${daysToExam()}</b> gün</span>
+      <span class="pill">🔥 <b>${cur}</b>${best > cur ? ` <span class="muted">/ ${best}</span>` : ''}</span>
+      <span class="pill">📘 <b>${lessonsDone}</b>/${PROGRAM.length}</span>
     </div>
-    <div class="card"><div class="row between"><b>Program</b><span class="small muted">${lessonsDone}/${PROGRAM.length} ders günü bitti</span></div>
-      <div class="progress"><div style="width:${Math.round(lessonsDone / PROGRAM.length * 100)}%"></div></div></div>
-
-    <h2>Dün <span class="muted small">${fmtLong(y)}</span></h2>
-    <div class="card">
-      ${yTasks.length ? `<div class="small" style="margin-bottom:6px">${yTasks.filter(t => S.done[t.id] && S.done[t.id] <= y).length}/${yTasks.length} görev o gün bitti${dayComplete(y) ? ' · seri devam ✓' : dayComplete(y) === false ? ' · seri kırıldı' : ''}</div>` : ''}
-      ${yTasks.length && yTasks[0].ders ? `<div class="small muted">Konular: ${esc(yTasks.filter(t => t.soruGirisi && t.konu !== 'Paragraf').map(t => t.konu).join(', '))}</div>` : ''}
-      ${dayMs(y) ? `<div class="small" style="margin-bottom:6px">⏱ Çalışma süresi: <b>${fmtMin(dayMs(y))}</b>${yTasks[0]?.ders ? ' / 180 dk' : ''}</div>` : ''}
-      ${sumTable(yRows, 'Dün soru girişi yok.')}
-      ${yNote ? `<a class="small" href="#/not/${y}">Dünün notu →</a>` : ''}
+    <div class="greet"><h1>Merhaba Şef</h1><div class="muted small">${fmtLong(today)}</div></div>
+    <div class="group">
+      ${section('dun', '↺', 'Dün', ysum ? esc(ysum.short.replace(/^Dün: /, '')) : fmtLong(y), yBody)}
+      ${section('bugun', '●', esc(title), todaySub, todayBody)}
+      ${section('not', '✎', 'Gün sonu notu', todayNote ? esc((todayNote.text || 'Fotoğraflı not').slice(0, 60)) : 'Henüz yazılmadı', '', { href: `#/not/${today}` })}
+      ${section('hafta', '▦', 'Bu hafta', `${wkTasks.filter(t => S.done[t.id]).length}/${wkTasks.length} görev · ${fmtMin(dayMs(wk.start, wk.end))}`, '', { href: `#/hafta/${wk.end}` })}
     </div>
-
-    <h2>${esc(title)}</h2>
-    <div class="small">⏱ Bugün çalışılan: <b data-clock-today>${fmtMin(dayMs(today))}</b></div>
-    ${all.length ? `<div class="small muted">${doneCount}/${all.length} görev tamam${all.length && doneCount === all.length ? ' · bugün seriye sayıldı 🔥' : ' · hepsi bitince gün seriye sayılır'}</div>` : ''}
-    ${carry.length ? `<h3 style="margin-top:12px">Devreden görevler (${carry.length})</h3>${carry.map(t => taskCard(t, today)).join('')}` : ''}
-    ${carry.length && todays.length ? '<h3 style="margin-top:16px">Bugünün görevleri</h3>' : ''}
-    <div id="today-tasks">${todays.map(t => taskCard(t, today)).join('')}</div>
-    ${!all.length ? `<div class="card soft">${today < S.settings.start ? 'Program başlayınca görevlerin burada çıkacak.' : 'Bugün için görev yok.'}</div>` : ''}
-
-    <h2>Gün sonu</h2>
-    <a class="card soft row between" style="text-decoration:none;color:inherit" href="#/not/${today}">
-      <div><b>${todayNote ? 'Bugünün notunu düzenle' : 'Bugünün notunu yaz'}</b><div class="small muted">Ne öğrendin, nerede zorlandın? Fotoğraf da ekleyebilirsin.</div></div><span>→</span></a>
-    ${it && it.type === 'tekrar' ? '' : `<a class="small" href="#/hafta/${weekOf(today).end}">Bu haftanın özeti →</a>`}
   `;
+  el.addEventListener('toggle', e => {
+    const d = e.target.closest('[data-sec]'); if (!d) return;
+    const o = openSecs(); o[d.dataset.sec] = d.open; localStorage.setItem('openSecs', JSON.stringify(o));
+  }, true);
   bindTasks(el, today, () => render());
 };
 
