@@ -670,7 +670,7 @@ V.ayarlar = async el => {
     </div>
     <div class="set">
       <div class="set-row"><span class="lbl">Renk</span>
-        <div class="swatches">${ACCENTS.map(([k, l, c]) => `<button class="sw ${(S.settings.accent || 'bordo') === k ? 'on' : ''}" data-accent="${k}" style="--c:${c}" aria-label="${l}"><span></span><small>${l}</small></button>`).join('')}</div></div>
+        <div class="swatches">${ACCENTS.map(([k, l, c]) => `<button class="sw ${(S.settings.accent || 'bordo') === k ? 'on' : ''}" data-accentpick="${k}" style="--c:${c}" aria-label="${l}"><span></span><small>${l}</small></button>`).join('')}</div></div>
     </div>
     <div class="set-f">"Sistem" seçiliyse iPhone'un açık/koyu ayarını izler.</div>
 
@@ -729,8 +729,8 @@ V.ayarlar = async el => {
   el.onclick = async e => {
     const tb = e.target.closest("[data-themepick]");
     if (tb) { S.settings.theme = tb.dataset.themepick; await save(); applyTheme(); render(); return; }
-    const ac = e.target.closest('[data-accent]');
-    if (ac) { S.settings.accent = ac.dataset.accent; await save(); applyTheme(); render(); return; }
+    const ac = e.target.closest("[data-accentpick]");
+    if (ac) { S.settings.accent = ac.dataset.accentpick; await save(); applyTheme(); render(); return; }
     if (e.target.closest('[data-push]')) return enablePush().catch(err => alert('Bildirim açılamadı: ' + err.message));
     if (e.target.closest('[data-copy]') && !$('#subjson')) { toast('Önce 1. adım: Bildirimleri aç'); return; }
     if (e.target.closest('[data-copy]')) { const ta = $('#subjson'); ta.select(); await navigator.clipboard.writeText(ta.value).then(async () => { toast('Kopyalandı'); S.notifDirty = false; await save(); render(); }, () => toast('Kopyalanamadı: kutudaki kodu basılı tutup kopyala')); return; }
@@ -766,11 +766,14 @@ async function render() {
   const name = map[route] || 'bugun';
   const tab = { gun: 'program', hafta: 'program', haftaprog: 'program', not: 'notlar' }[name] || name;
   $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
-  const old = $('#app'); const el = old.cloneNode(false); old.replaceWith(el); // eski dinleyicileri temizler
+  const keepY = render.lastRoute === h ? window.scrollY : 0;
+  const old = $('#app'); const el = old.cloneNode(false); old.style.minHeight = old.offsetHeight + 'px';
+  el.style.minHeight = old.offsetHeight + 'px'; old.replaceWith(el); // eski dinleyicileri temizler
   const dateArg = arg && /^\d{4}-\d{2}-\d{2}$/.test(arg) ? arg : todayStr();
   try { await V[name](el, dateArg); } catch (err) { console.error(err); el.innerHTML = `<div class="card">Bir hata oldu: ${esc(err.message)}</div>`; }
   timerBar();
-  if (render.lastRoute !== h) window.scrollTo(0, 0);
+  el.style.minHeight = '';
+  window.scrollTo(0, keepY);
   render.lastRoute = h;
 }
 
