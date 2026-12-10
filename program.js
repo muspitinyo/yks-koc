@@ -1,4 +1,4 @@
-window.PROGRAM = [
+self.PROGRAM = [
 {
 "n": 1,
 "blocks": [

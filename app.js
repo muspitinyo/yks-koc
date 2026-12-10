@@ -351,6 +351,7 @@ V.bugun = async el => {
   const todayNote = await DB.get('notes', today);
   const lessonsDone = CAL.days.filter(d => d.type === 'ders' && tasksOf(d).every(t => S.done[t.id])).length;
 
+  const ysum = yksYesterday(S, PROGRAM, today);
   let title = '';
   if (today < S.settings.start) title = `Program ${fmtLong(S.settings.start)} başlıyor`;
   else if (!it) title = 'Program bitti';
@@ -359,6 +360,7 @@ V.bugun = async el => {
 
   el.innerHTML = `
     <div class="row between"><h1>Merhaba Şef</h1><span class="muted small">${fmtLong(today)}</span></div>
+    ${ysum ? `<div class="card coach"><div class="small"><b>Dünün hatırlatması</b></div>${esc(ysum.text)}</div>` : ''}
     <div class="hero">
       <div class="stat blue"><div class="num">${daysToExam()}</div><div class="lbl">gün kaldı · TYT 19 Haziran 2027</div></div>
       <div class="stat"><div class="num">🔥 ${cur}</div><div class="lbl">günlük seri · en iyi ${best}</div></div>

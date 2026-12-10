@@ -122,3 +122,5 @@ ol.steps { padding-left: 20px; } ol.steps li { margin: 6px 0; }
 #timerbar .clock { font-size: 22px; }
 #timerbar .btn.ghost { background: #fff; }
 body:has(#timerbar) main { padding-bottom: calc(150px + var(--safe-b)); }
+.card.coach { background: var(--ink); color: #fff; border-color: var(--ink); margin-top: 8px; }
+.card.coach .small { opacity: .7; margin-bottom: 4px; }
