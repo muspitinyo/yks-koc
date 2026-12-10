@@ -1,5 +1,5 @@
 // YKS Koçum service worker: çevrimdışı çalışma ve bildirimler
-const VERSION = 'v9';
+const VERSION = 'v10';
 importScripts('program.js', 'summary.js');
 const CACHE = 'yks-koc-' + VERSION;
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'program.js', 'config.js', 'summary.js', 'manifest.webmanifest',
@@ -16,7 +16,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(e.request, { cache: 'no-cache' }).then(res => {
       const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res;
     }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html')))
   );
