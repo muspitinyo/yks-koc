@@ -1,0 +1,592 @@
+'use strict';
+/* YKS Koçum: 30 günlük TYT programı için takip uygulaması. Bütün veriler telefonda (IndexedDB). */
+
+// ---------- Yardımcılar ----------
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parseD(s); d.setDate(d.getDate() + n); return ymd(d); };
+const todayStr = () => window.__TODAY || ymd(new Date());
+const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const GUNLER = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+const GUN_KISA = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+const fmtLong = s => { const d = parseD(s); return `${d.getDate()} ${AYLAR[d.getMonth()]} ${GUNLER[d.getDay()]}`; };
+const fmtShort = s => { const d = parseD(s); return `${d.getDate()} ${AYLAR[d.getMonth()].slice(0, 3)}`; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const net = (d, y) => Math.round((d - y / 4) * 100) / 100;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2200); }
+
+// ---------- Veri katmanı (IndexedDB) ----------
+const DB = {
+  db: null,
+  open() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('yks-koc', 1);
+      r.onupgradeneeded = () => {
+        const db = r.result;
+        db.createObjectStore('kv');
+        db.createObjectStore('wrongs', { keyPath: 'id' });
+        db.createObjectStore('notes', { keyPath: 'date' });
+      };
+      r.onsuccess = () => { this.db = r.result; res(); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  tx(store, mode, fn) {
+    return new Promise((res, rej) => {
+      const t = this.db.transaction(store, mode); const s = t.objectStore(store);
+      let out; const r = fn(s); if (r) r.onsuccess = () => (out = r.result);
+      t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+    });
+  },
+  get: (store, key) => DB.tx(store, 'readonly', s => s.get(key)),
+  all: store => DB.tx(store, 'readonly', s => s.getAll()),
+  put: (store, val, key) => DB.tx(store, 'readwrite', s => (key === undefined ? s.put(val) : s.put(val, key))),
+  del: (store, key) => DB.tx(store, 'readwrite', s => s.delete(key)),
+  clear: store => DB.tx(store, 'readwrite', s => s.clear()),
+};
+
+// state: ayarlar, tamamlanan görevler, soru sayıları
+let S = null;
+const defaultState = () => ({
+  v: 1,
+  settings: { start: CONFIG.DEFAULT_START, rev: CONFIG.DEFAULT_REV },
+  done: {},   // görevId -> tamamlandığı gün (YYYY-MM-DD)
+  stats: {},  // gün -> görevId -> {d, y, b}
+});
+const save = () => DB.put('kv', S, 'state');
+
+// ---------- Program takvimi ----------
+// Başlangıçtan itibaren her gün sırayla: tekrar günü (seçilen hafta sonu günü) ya da sıradaki ders günü.
+let CAL = null;
+function buildCal() {
+  const { start, rev } = S.settings;
+  const byDate = {}, days = [];
+  let n = 0, k = 0, d = start;
+  while (n < PROGRAM.length) {
+    const wd = parseD(d).getDay();
+    const item = wd === rev ? { type: 'tekrar', k: ++k, date: d } : { type: 'ders', n: ++n, date: d };
+    byDate[d] = item; days.push(item); d = addDays(d, 1);
+  }
+  const tasks = {}; // görevId -> görev
+  for (const it of days) for (const t of tasksOf(it)) tasks[t.id] = t;
+  CAL = { byDate, days, tasks, end: days[days.length - 1].date };
+}
+function tasksOf(it) {
+  if (it.type === 'ders') {
+    return PROGRAM[it.n - 1].blocks.map((b, i) => ({
+      id: `L${it.n}-${i}`, date: it.date, ders: it.n, ...b,
+      soruGirisi: b.konu !== 'Yanlış defteri',
+    }));
+  }
+  return [{
+    id: `R${it.k}`, date: it.date, tekrar: it.k, dk: null, alan: 'Tekrar', konu: `Haftalık tekrar (${it.k})`,
+    soru: '', detay: 'Haftanın bütün konularını ve yanlışlarını gözden geçir. İçeriği sen belirlersin.', soruGirisi: false, isReview: true,
+  }];
+}
+const tasksOnDate = d => (CAL.byDate[d] ? tasksOf(CAL.byDate[d]) : []);
+// Bugüne kadar yapılmamış, önceki günlerden devreden görevler
+const carried = d => Object.values(CAL.tasks).filter(t => t.date < d && (!S.done[t.id] || S.done[t.id] >= d));
+// Bir gün serisini sayar: o güne kadar planlanmış bütün görevler o günün sonunda bitmişse
+function dayComplete(d) {
+  if (d < S.settings.start || d > CAL.end) return null; // program dışı: nötr
+  for (const t of Object.values(CAL.tasks)) {
+    if (t.date > d) continue;
+    const dd = S.done[t.id];
+    if (!dd || dd > d) return false;
+  }
+  return true;
+}
+function streak() {
+  const today = todayStr();
+  let cur = 0, d = today;
+  if (dayComplete(d) === true) cur++;
+  d = addDays(d, -1);
+  while (true) {
+    const c = dayComplete(d);
+    if (c !== true) break;
+    cur++; d = addDays(d, -1);
+  }
+  // En uzun seri
+  let best = 0, run = 0;
+  for (let x = S.settings.start; x <= today && x <= CAL.end; x = addDays(x, 1)) {
+    if (dayComplete(x)) { run++; best = Math.max(best, run); } else run = 0;
+  }
+  return { cur, best };
+}
+function daysToExam() {
+  const ms = new Date(CONFIG.EXAM) - new Date();
+  return Math.max(0, Math.ceil(ms / 86400000));
+}
+// Hafta: tekrar gününde biten 7 günlük dilim
+function weekOf(d) {
+  const rev = S.settings.rev; let e = d;
+  while (parseD(e).getDay() !== rev) e = addDays(e, 1);
+  return { start: addDays(e, -6), end: e };
+}
+
+// ---------- Fotoğraf küçültme ----------
+async function compress(file, max = 1400, q = 0.72) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const r = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * r); c.height = Math.round(img.naturalHeight * r);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', q);
+  } finally { URL.revokeObjectURL(url); }
+}
+function pickImages(multiple = true) {
+  return new Promise(res => {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.multiple = multiple;
+    i.onchange = () => res([...i.files]); i.click();
+  });
+}
+
+// ---------- Ortak parçalar ----------
+function statsFor(date, id) { return (S.stats[date] || {})[id] || { d: 0, y: 0, b: 0 }; }
+function sumStats(list) { return list.reduce((a, s) => ({ d: a.d + s.d, y: a.y + s.y, b: a.b + s.b }), { d: 0, y: 0, b: 0 }); }
+// Bir tarih aralığındaki bütün soru girişleri, konuya göre toplanmış
+function statsByTopic(from, to) {
+  const m = new Map();
+  for (const [date, byId] of Object.entries(S.stats)) {
+    if (date < from || date > to) continue;
+    for (const [id, s] of Object.entries(byId)) {
+      const t = CAL.tasks[id]; if (!t) continue;
+      if (!s.d && !s.y && !s.b) continue;
+      const key = `${t.alan} · ${t.konu}`;
+      const cur = m.get(key) || { alan: t.alan, konu: t.konu, d: 0, y: 0, b: 0, first: id };
+      cur.d += s.d; cur.y += s.y; cur.b += s.b; m.set(key, cur);
+    }
+  }
+  return [...m.values()];
+}
+function sumTable(rows, emptyMsg) {
+  if (!rows.length) return `<p class="muted small">${emptyMsg}</p>`;
+  const tot = sumStats(rows);
+  return `<table class="sum"><thead><tr><th>Konu</th><th class="d-c">D</th><th class="y-c">Y</th><th class="b-c">B</th><th>Net</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${esc(r.konu)}<div class="muted small">${esc(r.alan)}</div></td><td>${r.d}</td><td>${r.y}</td><td>${r.b}</td><td>${net(r.d, r.y)}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td>Toplam (${tot.d + tot.y + tot.b} soru)</td><td class="d-c">${tot.d}</td><td class="y-c">${tot.y}</td><td class="b-c">${tot.b}</td><td>${net(tot.d, tot.y)}</td></tr></tfoot></table>`;
+}
+function thumbsHtml(list, withCap = true) {
+  if (!list.length) return '';
+  return `<div class="thumbs">${list.map(w => `<button class="thumb" data-wrong="${w.id}"><img loading="lazy" src="${w.img}" alt="">
+    ${w.solved ? '<span class="solved">✓</span>' : ''}${withCap ? `<span class="cap">${esc(w.konu)}<br>${fmtShort(w.date)}</span>` : ''}</button>`).join('')}</div>`;
+}
+function taskCard(t, viewDate, opts = {}) {
+  const doneOn = S.done[t.id];
+  const late = !doneOn && t.date < viewDate;
+  const st = statsFor(viewDate, t.id);
+  const meta = [t.dk ? `${t.dk} dk` : '', t.alan].filter(Boolean).join(' · ');
+  return `<div class="task ${doneOn ? 'done' : ''} ${late ? 'late' : ''}" data-task="${t.id}">
+    <div class="task-head">
+      <button class="check" data-toggle="${t.id}" aria-label="Tamamlandı">${doneOn ? '✓' : ''}</button>
+      <div class="grow">
+        <div class="small muted">${esc(meta)}${t.ders ? ` · Ders ${t.ders}` : ''}</div>
+        <div class="task-title">${esc(t.konu)}</div>
+        <div class="small">${esc(t.detay)}</div>
+        <div style="margin-top:4px">${late ? `<span class="tag late">${fmtShort(t.date)} gününden devretti</span>` : ''}
+          ${t.soru ? `<span class="tag">TYT'de ${esc(t.soru)}</span>` : ''}
+          ${doneOn && doneOn !== t.date ? `<span class="tag ok">${fmtShort(doneOn)} bitti</span>` : ''}
+          ${st.d + st.y + st.b ? `<span class="tag ok">${st.d}D ${st.y}Y ${st.b}B</span>` : ''}</div>
+      </div>
+    </div>
+    ${t.isReview ? `<div class="task-body"><a class="btn sm" href="#/hafta/${t.date}">Haftalık tekrar ekranı</a></div>` : ''}
+    ${t.soruGirisi && !opts.readonly ? `<div class="task-body">
+      <button class="expand" data-expand="${t.id}">Soru gir / yanlış ekle ▾</button>
+      <div class="entry" data-entry="${t.id}" hidden>
+        <div class="dyb">
+          <div class="d"><label class="d-c">Doğru</label><input inputmode="numeric" pattern="[0-9]*" type="number" min="0" data-stat="d" value="${st.d || ''}"></div>
+          <div class="y"><label class="y-c">Yanlış</label><input inputmode="numeric" pattern="[0-9]*" type="number" min="0" data-stat="y" value="${st.y || ''}"></div>
+          <div class="b"><label class="b-c">Boş</label><input inputmode="numeric" pattern="[0-9]*" type="number" min="0" data-stat="b" value="${st.b || ''}"></div>
+        </div>
+        <div class="small muted">${fmtShort(viewDate)} gününe kaydedilir.</div>
+        <div class="thumbs-slot" data-thumbs="${t.id}"></div>
+        <button class="btn ghost sm" data-addwrong="${t.id}">📷 Yanlış soru fotoğrafı ekle</button>
+      </div></div>` : ''}
+  </div>`;
+}
+
+// Görev kartlarının olayları (her ekranda aynı)
+function bindTasks(root, viewDate, rerender) {
+  root.addEventListener('click', async e => {
+    const tg = e.target.closest('[data-toggle]');
+    if (tg) {
+      const id = tg.dataset.toggle;
+      if (S.done[id]) delete S.done[id]; else S.done[id] = todayStr();
+      await save(); rerender(); return;
+    }
+    const ex = e.target.closest('[data-expand]');
+    if (ex) {
+      const box = root.querySelector(`[data-entry="${ex.dataset.expand}"]`);
+      box.hidden = !box.hidden; ex.textContent = box.hidden ? 'Soru gir / yanlış ekle ▾' : 'Kapat ▴';
+      if (!box.hidden) loadTaskThumbs(root, ex.dataset.expand, viewDate);
+      return;
+    }
+    const aw = e.target.closest('[data-addwrong]');
+    if (aw) {
+      const t = CAL.tasks[aw.dataset.addwrong];
+      const files = await pickImages(true); if (!files.length) return;
+      for (const f of files) {
+        try { await DB.put('wrongs', { id: uid(), date: viewDate, taskId: t.id, alan: t.alan, konu: t.konu, img: await compress(f), note: '', solved: false, created: Date.now() }); }
+        catch { toast('Fotoğraf okunamadı'); }
+      }
+      toast(`${files.length} yanlış eklendi`); loadTaskThumbs(root, t.id, viewDate); return;
+    }
+    const th = e.target.closest('[data-wrong]');
+    if (th) openWrong(th.dataset.wrong, () => loadTaskThumbs(root, th.closest('[data-thumbs]')?.dataset.thumbs, viewDate));
+  });
+  root.addEventListener('change', async e => {
+    const inp = e.target.closest('[data-stat]'); if (!inp) return;
+    const id = inp.closest('[data-entry]').dataset.entry;
+    const day = (S.stats[viewDate] ||= {});
+    const cur = day[id] || { d: 0, y: 0, b: 0 };
+    cur[inp.dataset.stat] = Math.max(0, parseInt(inp.value, 10) || 0);
+    day[id] = cur; await save(); toast('Kaydedildi');
+  });
+}
+async function loadTaskThumbs(root, id, date) {
+  if (!id) return;
+  const slot = root.querySelector(`[data-thumbs="${id}"]`); if (!slot) return;
+  const ws = (await DB.all('wrongs')).filter(w => w.taskId === id && w.date === date);
+  slot.innerHTML = thumbsHtml(ws, false);
+}
+
+// Yanlış soru tam ekran
+async function openWrong(id, after) {
+  const w = await DB.get('wrongs', id); if (!w) return;
+  const m = $('#modal');
+  m.innerHTML = `<div class="bar"><div><b>${esc(w.konu)}</b><div class="small">${esc(w.alan)} · ${fmtLong(w.date)}</div></div>
+    <button class="btn ghost sm" data-close>Kapat</button></div>
+    <img src="${w.img}" alt="">
+    <textarea placeholder="Not: neden yanlış yaptın, doğru çözüm…" data-note>${esc(w.note)}</textarea>
+    <div class="bar"><button class="btn sm ${w.solved ? '' : 'ghost'}" data-solved>${w.solved ? '✓ Çözdüm' : 'Çözdüm olarak işaretle'}</button>
+    <button class="btn danger sm" data-del>Sil</button></div>`;
+  m.hidden = false;
+  const close = async () => { w.note = $('[data-note]', m).value; await DB.put('wrongs', w); m.hidden = true; m.innerHTML = ''; after && after(); };
+  m.onclick = async e => {
+    if (e.target.closest('[data-close]')) return close();
+    if (e.target.closest('[data-solved]')) { w.solved = !w.solved; await DB.put('wrongs', w); const b = $('[data-solved]', m); b.textContent = w.solved ? '✓ Çözdüm' : 'Çözdüm olarak işaretle'; b.classList.toggle('ghost', !w.solved); }
+    if (e.target.closest('[data-del]')) { if (confirm('Bu yanlış silinsin mi?')) { await DB.del('wrongs', id); m.hidden = true; m.innerHTML = ''; after && after(); } }
+  };
+}
+
+// ---------- Ekranlar ----------
+const V = {};
+
+V.bugun = async el => {
+  const today = todayStr(), y = addDays(today, -1);
+  const it = CAL.byDate[today];
+  const { cur, best } = streak();
+  const todays = tasksOnDate(today);
+  const carry = carried(today);
+  const all = [...carry, ...todays];
+  const doneCount = all.filter(t => S.done[t.id]).length;
+  const yRows = statsByTopic(y, y);
+  const yTasks = tasksOnDate(y);
+  const yNote = await DB.get('notes', y);
+  const todayNote = await DB.get('notes', today);
+  const lessonsDone = CAL.days.filter(d => d.type === 'ders' && tasksOf(d).every(t => S.done[t.id])).length;
+
+  let title = '';
+  if (today < S.settings.start) title = `Program ${fmtLong(S.settings.start)} başlıyor`;
+  else if (!it) title = 'Program bitti';
+  else if (it.type === 'ders') title = `Ders ${it.n} / ${PROGRAM.length}`;
+  else title = `Tekrar günü (${it.k})`;
+
+  el.innerHTML = `
+    <div class="row between"><h1>Merhaba Şef</h1><span class="muted small">${fmtLong(today)}</span></div>
+    <div class="hero">
+      <div class="stat blue"><div class="num">${daysToExam()}</div><div class="lbl">gün kaldı · TYT 19 Haziran 2027</div></div>
+      <div class="stat"><div class="num">🔥 ${cur}</div><div class="lbl">günlük seri · en iyi ${best}</div></div>
+    </div>
+    <div class="card"><div class="row between"><b>Program</b><span class="small muted">${lessonsDone}/${PROGRAM.length} ders günü bitti</span></div>
+      <div class="progress"><div style="width:${Math.round(lessonsDone / PROGRAM.length * 100)}%"></div></div></div>
+
+    <h2>Dün <span class="muted small">${fmtLong(y)}</span></h2>
+    <div class="card">
+      ${yTasks.length ? `<div class="small" style="margin-bottom:6px">${yTasks.filter(t => S.done[t.id] && S.done[t.id] <= y).length}/${yTasks.length} görev o gün bitti${dayComplete(y) ? ' · seri devam ✓' : dayComplete(y) === false ? ' · seri kırıldı' : ''}</div>` : ''}
+      ${yTasks.length && yTasks[0].ders ? `<div class="small muted">Konular: ${esc(yTasks.filter(t => t.soruGirisi && t.konu !== 'Paragraf').map(t => t.konu).join(', '))}</div>` : ''}
+      ${sumTable(yRows, 'Dün soru girişi yok.')}
+      ${yNote ? `<a class="small" href="#/not/${y}">Dünün notu →</a>` : ''}
+    </div>
+
+    <h2>${esc(title)}</h2>
+    ${all.length ? `<div class="small muted">${doneCount}/${all.length} görev tamam${all.length && doneCount === all.length ? ' · bugün seriye sayıldı 🔥' : ' · hepsi bitince gün seriye sayılır'}</div>` : ''}
+    ${carry.length ? `<h3 style="margin-top:12px">Devreden görevler (${carry.length})</h3>${carry.map(t => taskCard(t, today)).join('')}` : ''}
+    ${carry.length && todays.length ? '<h3 style="margin-top:16px">Bugünün görevleri</h3>' : ''}
+    <div id="today-tasks">${todays.map(t => taskCard(t, today)).join('')}</div>
+    ${!all.length ? `<div class="card soft">${today < S.settings.start ? 'Program başlayınca görevlerin burada çıkacak.' : 'Bugün için görev yok.'}</div>` : ''}
+
+    <h2>Gün sonu</h2>
+    <a class="card soft row between" style="text-decoration:none;color:inherit" href="#/not/${today}">
+      <div><b>${todayNote ? 'Bugünün notunu düzenle' : 'Bugünün notunu yaz'}</b><div class="small muted">Ne öğrendin, nerede zorlandın? Fotoğraf da ekleyebilirsin.</div></div><span>→</span></a>
+    ${it && it.type === 'tekrar' ? '' : `<a class="small" href="#/hafta/${weekOf(today).end}">Bu haftanın özeti →</a>`}
+  `;
+  bindTasks(el, today, () => render());
+};
+
+V.program = async el => {
+  const today = todayStr();
+  const weeks = [];
+  for (const it of CAL.days) {
+    const w = weekOf(it.date);
+    let g = weeks.find(x => x.end === w.end); if (!g) weeks.push(g = { ...w, days: [] });
+    g.days.push(it);
+  }
+  el.innerHTML = `<h1>Program</h1>
+    <p class="muted small">${fmtLong(S.settings.start)} → ${fmtLong(CAL.end)} · ${PROGRAM.length} ders günü, her gün 180 dk. Güne dokun, görevlerini gör.</p>
+    ${weeks.map((w, i) => `<div class="week"><div class="row between"><h3>${i + 1}. hafta</h3><a class="small" href="#/hafta/${w.end}">Haftalık tekrar →</a></div>
+      ${w.days.map(it => {
+        const ts = tasksOf(it); const c = dayComplete(it.date);
+        const doneN = ts.filter(t => S.done[t.id]).length;
+        const sub = it.type === 'ders' ? `${ts[1].konu} · ${ts[2].konu}` : 'Kendi tekrarın';
+        const st = it.date > today ? '' : c ? '<span class="d-c">✓</span>' : `<span class="${doneN === ts.length ? 'd-c' : 'y-c'}">${doneN}/${ts.length}</span>`;
+        return `<a class="day ${it.date === today ? 'today' : ''} ${it.type === 'tekrar' ? 'rev' : ''}" href="#/gun/${it.date}">
+          <div class="dt">${fmtShort(it.date)}<small>${GUN_KISA[parseD(it.date).getDay()]}</small></div>
+          <div class="grow"><b>${it.type === 'ders' ? `Ders ${it.n}` : `Tekrar günü ${it.k}`}</b><div class="small muted">${esc(sub)}</div></div>
+          <div class="st">${st}</div></a>`;
+      }).join('')}</div>`).join('')}`;
+};
+
+V.gun = async (el, date) => {
+  const it = CAL.byDate[date];
+  const ts = tasksOnDate(date);
+  const rows = statsByTopic(date, date);
+  el.innerHTML = `<a class="back" href="#/program">‹ Program</a>
+    <h1>${it ? (it.type === 'ders' ? `Ders ${it.n}` : `Tekrar günü ${it.k}`) : 'Gün'}</h1>
+    <p class="muted">${fmtLong(date)}${it && it.type === 'ders' ? ' · 180 dk' : ''}</p>
+    ${date > todayStr() ? '<div class="card warn small">Bu gün henüz gelmedi. Önden çalıştıysan işaretleyebilirsin.</div>' : ''}
+    ${ts.map(t => taskCard(t, date <= todayStr() ? date : todayStr())).join('')}
+    <h2>O günün soruları</h2><div class="card">${sumTable(rows, 'Bu güne soru girişi yok.')}</div>
+    <a class="btn ghost" href="#/not/${date}">O günün notu</a>`;
+  bindTasks(el, date <= todayStr() ? date : todayStr(), () => render());
+};
+
+V.hafta = async (el, end) => {
+  const w = weekOf(end);
+  const days = CAL.days.filter(d => d.date >= w.start && d.date <= w.end);
+  const lessonTasks = days.filter(d => d.type === 'ders').flatMap(tasksOf).filter(t => t.soruGirisi);
+  const topics = []; const seen = new Set();
+  for (const t of lessonTasks) { const k = t.alan + t.konu; if (!seen.has(k)) { seen.add(k); topics.push(t); } }
+  const stats = statsByTopic(w.start, w.end);
+  const statMap = new Map(stats.map(s => [s.alan + s.konu, s]));
+  const rows = topics.map(t => statMap.get(t.alan + t.konu) || { alan: t.alan, konu: t.konu, d: 0, y: 0, b: 0 });
+  for (const s of stats) if (!seen.has(s.alan + s.konu)) rows.push(s); // devreden görevlerden gelen konular
+  const wrongs = (await DB.all('wrongs')).filter(x => x.date >= w.start && x.date <= w.end).sort((a, b) => a.date.localeCompare(b.date) || a.created - b.created);
+  const notes = (await DB.all('notes')).filter(n => n.date >= w.start && n.date <= w.end).sort((a, b) => a.date.localeCompare(b.date));
+  const prev = addDays(w.end, -7), next = addDays(w.end, 7);
+  const allTs = days.flatMap(tasksOf); const doneN = allTs.filter(t => S.done[t.id]).length;
+  el.innerHTML = `<div class="row between"><a class="back" href="#/hafta/${prev}">‹ Önceki</a><a class="back" href="#/hafta/${next}">Sonraki ›</a></div>
+    <h1>Haftalık tekrar</h1>
+    <p class="muted">${fmtLong(w.start)} – ${fmtLong(w.end)}</p>
+    ${allTs.length ? `<div class="card"><b>${doneN}/${allTs.length}</b> görev tamam<div class="progress"><div style="width:${Math.round(doneN / allTs.length * 100)}%"></div></div></div>` : ''}
+    <h2>Haftanın konuları</h2>
+    <div class="card">${rows.length ? sumTable(rows, '') : '<p class="muted small">Bu haftada ders günü yok.</p>'}
+      ${rows.length ? '<p class="small muted">Yanlışı ve boşu çok olan konuya öncelik ver.</p>' : ''}</div>
+    <h2>Haftanın yanlışları (${wrongs.length})</h2>
+    ${wrongs.length ? `<p class="small muted">Her birini yeniden çöz, çözdüklerini işaretle. ${wrongs.filter(x => x.solved).length}/${wrongs.length} çözüldü.</p>${thumbsHtml(wrongs)}` : '<div class="card muted small">Bu hafta fotoğraflı yanlış yok.</div>'}
+    <h2>Haftanın notları</h2>
+    ${notes.length ? notes.map(noteCard).join('') : '<div class="card muted small">Bu hafta not yok.</div>'}`;
+  el.onclick = e => { const th = e.target.closest('[data-wrong]'); if (th) openWrong(th.dataset.wrong, () => render()); };
+};
+
+let wrongFilter = 'Hepsi';
+V.yanlislar = async el => {
+  const all = (await DB.all('wrongs')).sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+  const alanlar = ['Hepsi', 'Çözülmedi', ...new Set(all.map(w => w.alan))];
+  const list = all.filter(w => wrongFilter === 'Hepsi' || (wrongFilter === 'Çözülmedi' ? !w.solved : w.alan === wrongFilter));
+  const byDate = {}; for (const w of list) (byDate[w.date] ||= []).push(w);
+  el.innerHTML = `<h1>Yanlış defteri</h1>
+    <p class="muted small">${all.length} yanlış · ${all.filter(w => !w.solved).length} çözülmedi. Yanlış eklemek için görevde "Soru gir / yanlış ekle"ye dokun.</p>
+    <div class="chips">${alanlar.map(a => `<button class="chip ${a === wrongFilter ? 'on' : ''}" data-f="${esc(a)}">${esc(a)}</button>`).join('')}</div>
+    ${Object.keys(byDate).length ? Object.entries(byDate).map(([d, ws]) => `<h3 style="margin-top:14px">${fmtLong(d)}</h3>${thumbsHtml(ws)}`).join('') : '<div class="card muted">Henüz yanlış yok.</div>'}`;
+  el.onclick = e => {
+    const f = e.target.closest('[data-f]'); if (f) { wrongFilter = f.dataset.f; render(); return; }
+    const th = e.target.closest('[data-wrong]'); if (th) openWrong(th.dataset.wrong, () => render());
+  };
+};
+
+const noteCard = n => `<a class="notecard" href="#/not/${n.date}"><div class="row between"><b>${fmtLong(n.date)}</b>
+  ${n.imgs?.length ? `<span class="small muted">📷 ${n.imgs.length}</span>` : ''}</div><p>${esc(n.text || '(yalnız fotoğraf)')}</p></a>`;
+
+V.notlar = async el => {
+  const notes = (await DB.all('notes')).sort((a, b) => b.date.localeCompare(a.date));
+  el.innerHTML = `<h1>Notlarım</h1>
+    <a class="btn block" href="#/not/${todayStr()}" style="margin:10px 0">✎ Bugünün notu</a>
+    ${notes.length ? notes.map(noteCard).join('') : '<div class="card muted">Henüz not yok. Her akşam gün sonu notunu yaz.</div>'}`;
+};
+
+V.not = async (el, date) => {
+  const n = (await DB.get('notes', date)) || { date, text: '', imgs: [], created: Date.now() };
+  const it = CAL.byDate[date];
+  const ts = tasksOnDate(date).filter(t => t.soruGirisi && t.konu !== 'Paragraf');
+  const draw = () => {
+    el.innerHTML = `<a class="back" href="#/notlar">‹ Notlarım</a>
+      <h1>Gün sonu notu</h1><p class="muted">${fmtLong(date)}${it ? ` · ${it.type === 'ders' ? `Ders ${it.n}` : `Tekrar günü ${it.k}`}` : ''}</p>
+      ${ts.length ? `<p class="small muted">Konular: ${esc(ts.map(t => t.konu).join(', '))}</p>` : ''}
+      <textarea data-text placeholder="Bugün ne öğrendim? Hangi formül, hangi tuzak? Yarın neye dikkat edeceğim?">${esc(n.text)}</textarea>
+      <div class="thumbs">${n.imgs.map((src, i) => `<button class="thumb" data-img="${i}"><img src="${src}" alt=""></button>`).join('')}</div>
+      <div class="row wrap"><button class="btn ghost" data-add>📷 Fotoğraf ekle</button><button class="btn" data-save>Kaydet</button>
+      ${n.text || n.imgs.length ? '<button class="btn danger" data-del>Sil</button>' : ''}</div>`;
+  };
+  draw();
+  const persist = async () => { n.text = $('[data-text]', el).value; n.updated = Date.now(); if (n.text.trim() || n.imgs.length) await DB.put('notes', n); };
+  el.onclick = async e => {
+    if (e.target.closest('[data-add]')) {
+      n.text = $('[data-text]', el).value;
+      const files = await pickImages(true);
+      for (const f of files) { try { n.imgs.push(await compress(f, 1600, 0.75)); } catch { toast('Fotoğraf okunamadı'); } }
+      await persist(); draw(); return;
+    }
+    if (e.target.closest('[data-save]')) { await persist(); toast('Not kaydedildi'); location.hash = '#/notlar'; return; }
+    if (e.target.closest('[data-del]')) { if (confirm('Bu not silinsin mi?')) { await DB.del('notes', date); location.hash = '#/notlar'; } return; }
+    const im = e.target.closest('[data-img]');
+    if (im) {
+      const i = +im.dataset.img; const m = $('#modal');
+      m.innerHTML = `<div class="bar"><span></span><button class="btn ghost sm" data-close>Kapat</button></div><img src="${n.imgs[i]}" alt=""><div class="bar"><span></span><button class="btn danger sm" data-rm>Fotoğrafı sil</button></div>`;
+      m.hidden = false;
+      m.onclick = async ev => {
+        if (ev.target.closest('[data-close]')) { m.hidden = true; m.innerHTML = ''; }
+        if (ev.target.closest('[data-rm]')) { n.text = $('[data-text]', el).value; n.imgs.splice(i, 1); await persist(); if (!n.text.trim() && !n.imgs.length) await DB.del('notes', date); m.hidden = true; m.innerHTML = ''; draw(); }
+      };
+    }
+  };
+  el.addEventListener('focusout', e => { if (e.target.matches('[data-text]')) persist(); });
+};
+
+// ---------- Ayarlar: bildirim, yedek ----------
+const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function b64urlToU8(s) { const p = '='.repeat((4 - s.length % 4) % 4); const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+
+async function getSubscription() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+  const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription();
+}
+async function enablePush() {
+  if (!isStandalone()) { alert('Bildirimler için önce uygulamayı ana ekrana ekle: Safari\'de Paylaş → "Ana Ekrana Ekle". Sonra uygulamayı ana ekrandan aç.'); return; }
+  if (!('PushManager' in window)) { alert('Bu cihaz web bildirimini desteklemiyor. iOS 16.4 veya üstü gerekir.'); return; }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { alert('Bildirim izni verilmedi. Ayarlar → Bildirimler → YKS Koçum\'dan açabilirsin.'); return; }
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToU8(CONFIG.VAPID_PUBLIC_KEY) });
+  render();
+}
+
+async function exportData() {
+  const data = { app: 'yks-koc', v: 1, exported: new Date().toISOString(), state: S, wrongs: await DB.all('wrongs'), notes: await DB.all('notes') };
+  const name = `yks-koc-yedek-${todayStr()}.json`;
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const file = new File([blob], name, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'YKS Koçum yedeği' }); S.lastBackup = Date.now(); await save(); render(); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  S.lastBackup = Date.now(); await save(); render();
+}
+async function importData() {
+  const f = await new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/json,.json'; i.onchange = () => res(i.files[0]); i.click(); });
+  if (!f) return;
+  let data; try { data = JSON.parse(await f.text()); } catch { alert('Dosya okunamadı.'); return; }
+  if (data.app !== 'yks-koc' || !data.state) { alert('Bu bir YKS Koçum yedeği değil.'); return; }
+  if (!confirm(`${new Date(data.exported).toLocaleString('tr-TR')} tarihli yedek yüklensin mi? Telefondaki şu anki verilerin yerine geçer.`)) return;
+  await DB.clear('wrongs'); await DB.clear('notes');
+  for (const w of data.wrongs || []) await DB.put('wrongs', w);
+  for (const n of data.notes || []) await DB.put('notes', n);
+  S = { ...defaultState(), ...data.state }; await save(); buildCal(); toast('Yedek yüklendi'); location.hash = '#/';
+}
+
+V.ayarlar = async el => {
+  const sub = await getSubscription().catch(() => null);
+  const persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : false;
+  const est = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
+  const perm = 'Notification' in window ? Notification.permission : 'yok';
+  el.innerHTML = `<h1>Ayarlar</h1>
+    <h2>Program</h2>
+    <div class="card">
+      <label class="small"><b>Başlangıç günü</b></label><input type="date" data-set="start" value="${S.settings.start}">
+      <label class="small" style="display:block;margin-top:10px"><b>Haftalık tekrar günü</b></label>
+      <select data-set="rev"><option value="0" ${S.settings.rev === 0 ? 'selected' : ''}>Pazar</option><option value="6" ${S.settings.rev === 6 ? 'selected' : ''}>Cumartesi</option></select>
+      <p class="small muted">Bitiş: ${fmtLong(CAL.end)}. Değiştirirsen işaretlediğin görevler korunur, günler yeniden dizilir.</p>
+    </div>
+
+    <h2>Bildirimler</h2>
+    <div class="card">
+      <p class="small" style="margin-top:0">Her gün 07.00'de "çalışmaya başla", 20.00'de "notunu yaz" hatırlatması.</p>
+      ${!isStandalone() ? `<div class="card warn small">Bildirim için uygulamayı ana ekrandan açman gerekiyor. Safari'de <b>Paylaş → Ana Ekrana Ekle</b>, sonra ana ekrandaki YKS Koçum simgesinden aç.</div>` : ''}
+      ${sub ? `<p class="small d-c"><b>✓ Bu telefon bildirime kayıtlı.</b></p>
+        <p class="small">Kurulumun son adımı: aşağıdaki kodu kopyala ve GitHub'da <b>PUSH_SUBSCRIPTION</b> gizli değerine yapıştır (adımlar README'de). Bir kere yapman yeter.</p>
+        <pre class="code" id="subjson">${esc(JSON.stringify(sub))}</pre>
+        <div class="row wrap"><button class="btn sm" data-copy>Kodu kopyala</button><button class="btn ghost sm" data-test>Bu telefonda deneme bildirimi</button><button class="btn danger sm" data-unsub>Kaydı kaldır</button></div>`
+      : `<button class="btn" data-push>Bildirimleri aç</button><p class="small muted">İzin durumu: ${perm}</p>`}
+    </div>
+
+    <h2>Yedekleme</h2>
+    <div class="card">
+      <p class="small" style="margin-top:0">Bütün verilerin (işaretler, soru sayıları, yanlış fotoğrafları, notlar) yalnız bu telefonda. Haftada bir yedek alıp Dosyalar'a ya da iCloud Drive'a kaydet.</p>
+      <div class="row wrap"><button class="btn" data-export>⬇ Yedek al</button><button class="btn ghost" data-import>⬆ Yedeği geri yükle</button></div>
+      <p class="small muted">Son yedek: ${S.lastBackup ? new Date(S.lastBackup).toLocaleString('tr-TR') : 'hiç alınmadı'}
+      ${est ? ` · Kullanılan alan: ${(est.usage / 1048576).toFixed(1)} MB` : ''} · Kalıcı depolama: ${persisted ? 'açık' : 'kapalı'}</p>
+    </div>
+
+    <h2>Sıfırla</h2>
+    <div class="card"><button class="btn danger" data-reset>Bütün verileri sil</button><p class="small muted">Önce yedek al. Geri alınamaz.</p></div>
+    <p class="small muted">YKS Koçum · sürüm ${window.APP_VERSION || ''}</p>`;
+  el.onchange = async e => {
+    const s = e.target.closest('[data-set]'); if (!s) return;
+    if (s.dataset.set === 'start' && s.value) S.settings.start = s.value;
+    if (s.dataset.set === 'rev') S.settings.rev = +s.value;
+    await save(); buildCal(); render(); toast('Program güncellendi');
+  };
+  el.onclick = async e => {
+    if (e.target.closest('[data-push]')) return enablePush().catch(err => alert('Bildirim açılamadı: ' + err.message));
+    if (e.target.closest('[data-copy]')) { await navigator.clipboard.writeText($('#subjson').textContent).then(() => toast('Kopyalandı'), () => toast('Kopyalanamadı, elle seç')); return; }
+    if (e.target.closest('[data-test]')) { const reg = await navigator.serviceWorker.ready; reg.showNotification('YKS Koçum', { body: 'Bildirimler çalışıyor 👍', icon: 'icons/icon-192.png' }); return; }
+    if (e.target.closest('[data-unsub]')) { const s = await getSubscription(); if (s) await s.unsubscribe(); render(); return; }
+    if (e.target.closest('[data-export]')) return exportData();
+    if (e.target.closest('[data-import]')) return importData();
+    if (e.target.closest('[data-reset]')) {
+      if (confirm('Bütün veriler silinsin mi? Geri alınamaz.') && confirm('Emin misin?')) {
+        await DB.clear('wrongs'); await DB.clear('notes'); S = defaultState(); await save(); buildCal(); location.hash = '#/';
+      }
+    }
+  };
+};
+
+// ---------- Yönlendirme ----------
+async function render() {
+  const h = location.hash.replace(/^#\/?/, '');
+  const [route, arg] = h.split('/');
+  const map = { '': 'bugun', program: 'program', gun: 'gun', hafta: 'hafta', yanlislar: 'yanlislar', notlar: 'notlar', not: 'not', ayarlar: 'ayarlar' };
+  const name = map[route] || 'bugun';
+  const tab = { gun: 'program', hafta: 'program', not: 'notlar' }[name] || name;
+  $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+  const old = $('#app'); const el = old.cloneNode(false); old.replaceWith(el); // eski dinleyicileri temizler
+  const dateArg = arg && /^\d{4}-\d{2}-\d{2}$/.test(arg) ? arg : todayStr();
+  try { await V[name](el, dateArg); } catch (err) { console.error(err); el.innerHTML = `<div class="card">Bir hata oldu: ${esc(err.message)}</div>`; }
+  if (render.lastRoute !== h) window.scrollTo(0, 0);
+  render.lastRoute = h;
+}
+
+async function boot() {
+  await DB.open();
+  S = (await DB.get('kv', 'state')) || defaultState();
+  S.settings ||= defaultState().settings; S.done ||= {}; S.stats ||= {};
+  await save();
+  buildCal();
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  window.addEventListener('hashchange', render);
+  // Gün değişince ve uygulama öne gelince yenile
+  let lastDay = todayStr();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && todayStr() !== lastDay) { lastDay = todayStr(); render(); } });
+  await render();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+}
+boot();

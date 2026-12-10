@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d4ed8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="YKS Koçum">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<title>YKS Koçum</title>
+</head>
+<body>
+<main id="app"><p class="muted pad">Yükleniyor…</p></main>
+<nav id="tabs">
+  <a href="#/" data-tab="bugun"><span class="ic">●</span>Bugün</a>
+  <a href="#/program" data-tab="program"><span class="ic">▦</span>Program</a>
+  <a href="#/yanlislar" data-tab="yanlislar"><span class="ic">✕</span>Yanlışlar</a>
+  <a href="#/notlar" data-tab="notlar"><span class="ic">✎</span>Notlarım</a>
+  <a href="#/ayarlar" data-tab="ayarlar"><span class="ic">⚙</span>Ayarlar</a>
+</nav>
+<div id="modal" hidden></div>
+<div id="toast" hidden></div>
+<script src="config.js"></script>
+<script src="program.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

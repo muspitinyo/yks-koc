@@ -1,0 +1,47 @@
+name: Bildirim
+
+on:
+  schedule:
+    - cron: '0 4 * * *'   # 07.00 Türkiye: çalışmaya başla
+    - cron: '0 17 * * *'  # 20.00 Türkiye: notunu yaz
+  workflow_dispatch:
+    inputs:
+      tur:
+        description: 'Hangi bildirim'
+        type: choice
+        options: [sabah, aksam]
+        default: sabah
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  gonder:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+        working-directory: push
+      - name: Bildirimi gönder
+        working-directory: push
+        env:
+          VAPID_PUBLIC_KEY: BKyKSNWv6Jiyc-gi7MOyRdmbgDl0MEB31pTi3p2RPzS9oQMZAlUtHBXj_hMTakj43GVSxBouzfEWvPr_DQfJfNQ
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          PUSH_SUBSCRIPTION: ${{ secrets.PUSH_SUBSCRIPTION }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then TUR="${{ inputs.tur }}";
+          elif [ "${{ github.event.schedule }}" = "0 17 * * *" ]; then TUR=aksam; else TUR=sabah; fi
+          node send.mjs "$TUR"
+      # GitHub, 60 gün hareketsiz depolarda zamanlanmış işleri kapatır. Ayda bir yeniden açarak bunu önler.
+      - name: Zamanlamayı canlı tut
+        if: github.event_name == 'schedule' && github.event.schedule == '0 4 * * *'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%d)" = "01" ] || [ "$(date -u +%d)" = "15" ]; then
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/bildirim.yml/enable" || true
+          fi
