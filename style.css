@@ -112,3 +112,13 @@ table.sum tfoot td { font-weight: 700; border-bottom: 0; }
 .card.blue .progress { background: rgba(255,255,255,.3); } .card.blue .progress > div { background: #fff; }
 pre.code { white-space: pre-wrap; word-break: break-all; font-size: 11px; background: #f3f4f6; padding: 8px; border-radius: 8px; max-height: 120px; overflow: auto; }
 ol.steps { padding-left: 20px; } ol.steps li { margin: 6px 0; }
+
+.timer { display: flex; align-items: center; gap: 6px; background: #f3f4f6; border-radius: 10px; padding: 6px 8px; margin-top: 4px; }
+.timer.run { background: var(--blue-soft); }
+.clock { font: 700 20px/1 ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.clock.over { color: var(--warn); }
+#timerbar { position: fixed; left: 8px; right: 8px; bottom: calc(62px + var(--safe-b)); z-index: 11; display: flex; gap: 8px; align-items: center;
+  background: var(--blue); color: #fff; border-radius: 14px; padding: 8px 10px; box-shadow: 0 6px 20px rgba(29,78,216,.35); max-width: 620px; margin: 0 auto; }
+#timerbar .clock { font-size: 22px; }
+#timerbar .btn.ghost { background: #fff; }
+body:has(#timerbar) main { padding-bottom: calc(150px + var(--safe-b)); }

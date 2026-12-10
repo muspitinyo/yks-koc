@@ -56,6 +56,8 @@ const defaultState = () => ({
   settings: { start: CONFIG.DEFAULT_START, rev: CONFIG.DEFAULT_REV },
   done: {},   // görevId -> tamamlandığı gün (YYYY-MM-DD)
   stats: {},  // gün -> görevId -> {d, y, b}
+  time: {},   // gün -> görevId -> çalışılan ms
+  timer: null, // {taskId, startedAt} çalışan zamanlayıcı
 });
 const save = () => DB.put('kv', S, 'state');
 
@@ -179,6 +181,58 @@ function thumbsHtml(list, withCap = true) {
   return `<div class="thumbs">${list.map(w => `<button class="thumb" data-wrong="${w.id}"><img loading="lazy" src="${w.img}" alt="">
     ${w.solved ? '<span class="solved">✓</span>' : ''}${withCap ? `<span class="cap">${esc(w.konu)}<br>${fmtShort(w.date)}</span>` : ''}</button>`).join('')}</div>`;
 }
+// ---------- Zamanlayıcı ----------
+// Başlangıç anı saklanır; uygulama kapansa da süre doğru akar. Duraklatınca süre o günün kaydına yazılır.
+const fmtDur = ms => { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60; return h ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`; };
+const fmtMin = ms => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} sa ${m % 60} dk` : `${m} dk`; };
+const runningMs = () => (S.timer ? Math.max(0, Date.now() - S.timer.startedAt) : 0);
+function loggedMs(id) { let ms = 0; for (const day of Object.values(S.time)) ms += day[id] || 0; return ms; }
+const taskMs = id => loggedMs(id) + (S.timer && S.timer.taskId === id ? runningMs() : 0);
+function dayMs(from, to = from) {
+  let ms = 0;
+  for (const [d, byId] of Object.entries(S.time)) if (d >= from && d <= to) for (const v of Object.values(byId)) ms += v;
+  if (S.timer && todayStr() >= from && todayStr() <= to) ms += runningMs();
+  return ms;
+}
+function stopTimer() {
+  if (!S.timer) return;
+  const day = (S.time[todayStr()] ||= {});
+  day[S.timer.taskId] = (day[S.timer.taskId] || 0) + runningMs();
+  S.timer = null;
+}
+async function timerAction(act, id) {
+  if (act === 'start') { stopTimer(); S.timer = { taskId: id, startedAt: Date.now() }; }
+  if (act === 'pause') stopTimer();
+  if (act === 'finish') { if (S.timer && S.timer.taskId === id) stopTimer(); if (!S.done[id]) S.done[id] = todayStr(); toast(`Bitti · ${fmtMin(loggedMs(id))}`); }
+  await save(); render();
+}
+function timerHtml(t) {
+  const run = S.timer && S.timer.taskId === t.id; const ms = taskMs(t.id); const plan = t.dk ? t.dk * 60000 : 0;
+  return `<div class="timer ${run ? 'run' : ''}">
+    <span class="clock ${plan && ms > plan ? 'over' : ''}" data-clock="${t.id}">${fmtDur(ms)}</span>${plan ? `<span class="small muted"> / ${t.dk}:00</span>` : ''}
+    <span class="grow"></span>
+    ${run ? `<button class="btn sm ghost" data-timer="pause" data-id="${t.id}">⏸ Duraklat</button>`
+      : `<button class="btn sm ${S.done[t.id] ? 'ghost' : ''}" data-timer="start" data-id="${t.id}">▶ ${ms ? 'Devam' : 'Başlat'}</button>`}
+    ${(run || ms) && !S.done[t.id] ? `<button class="btn sm ghost" data-timer="finish" data-id="${t.id}">■ Bitir</button>` : ''}
+  </div>`;
+}
+// Ekrandaki saatleri her saniye güncelle
+setInterval(() => {
+  if (!S || !S.timer) return;
+  const id = S.timer.taskId, t = CAL.tasks[id];
+  for (const el of $$(`[data-clock="${id}"]`)) { const ms = taskMs(id); el.textContent = fmtDur(ms); if (t && t.dk) el.classList.toggle('over', ms > t.dk * 60000); }
+  for (const el of $$('[data-clock-today]')) el.textContent = fmtMin(dayMs(todayStr()));
+}, 1000);
+function timerBar() {
+  let bar = $('#timerbar');
+  if (!S.timer) { if (bar) bar.remove(); return; }
+  const t = CAL.tasks[S.timer.taskId]; if (!t) { S.timer = null; save(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'timerbar'; document.body.appendChild(bar); bar.onclick = e => { const b = e.target.closest('[data-timer]'); if (b) timerAction(b.dataset.timer, b.dataset.id); }; }
+  bar.innerHTML = `<div class="grow"><div class="small">${esc(t.alan)} · çalışılıyor</div><b>${esc(t.konu)}</b></div>
+    <span class="clock" data-clock="${t.id}">${fmtDur(taskMs(t.id))}</span>
+    <button class="btn sm ghost" data-timer="pause" data-id="${t.id}">⏸</button><button class="btn sm ghost" data-timer="finish" data-id="${t.id}">■</button>`;
+}
+
 function taskCard(t, viewDate, opts = {}) {
   const doneOn = S.done[t.id];
   const late = !doneOn && t.date < viewDate && rollsOver(t);
@@ -197,6 +251,7 @@ function taskCard(t, viewDate, opts = {}) {
           ${st.d + st.y + st.b ? `<span class="tag ok">${st.d}D ${st.y}Y ${st.b}B</span>` : ''}</div>
       </div>
     </div>
+    ${!opts.readonly && viewDate === todayStr() ? `<div class="task-body">${timerHtml(t)}</div>` : (taskMs(t.id) ? `<div class="task-body small muted">⏱ ${fmtMin(taskMs(t.id))} çalışıldı</div>` : '')}
     ${t.isReview ? `<div class="task-body"><a class="btn sm" href="#/hafta/${t.date}">Haftalık tekrar ekranı</a></div>` : ''}
     ${t.soruGirisi && !opts.readonly ? `<div class="task-body">
       <button class="expand" data-expand="${t.id}">Soru gir / yanlış ekle ▾</button>
@@ -216,10 +271,12 @@ function taskCard(t, viewDate, opts = {}) {
 // Görev kartlarının olayları (her ekranda aynı)
 function bindTasks(root, viewDate, rerender) {
   root.addEventListener('click', async e => {
+    const tm = e.target.closest('[data-timer]');
+    if (tm) return timerAction(tm.dataset.timer, tm.dataset.id);
     const tg = e.target.closest('[data-toggle]');
     if (tg) {
       const id = tg.dataset.toggle;
-      if (S.done[id]) delete S.done[id]; else S.done[id] = todayStr();
+      if (S.done[id]) delete S.done[id]; else { if (S.timer && S.timer.taskId === id) stopTimer(); S.done[id] = todayStr(); }
       await save(); rerender(); return;
     }
     const ex = e.target.closest('[data-expand]');
@@ -313,11 +370,13 @@ V.bugun = async el => {
     <div class="card">
       ${yTasks.length ? `<div class="small" style="margin-bottom:6px">${yTasks.filter(t => S.done[t.id] && S.done[t.id] <= y).length}/${yTasks.length} görev o gün bitti${dayComplete(y) ? ' · seri devam ✓' : dayComplete(y) === false ? ' · seri kırıldı' : ''}</div>` : ''}
       ${yTasks.length && yTasks[0].ders ? `<div class="small muted">Konular: ${esc(yTasks.filter(t => t.soruGirisi && t.konu !== 'Paragraf').map(t => t.konu).join(', '))}</div>` : ''}
+      ${dayMs(y) ? `<div class="small" style="margin-bottom:6px">⏱ Çalışma süresi: <b>${fmtMin(dayMs(y))}</b>${yTasks[0]?.ders ? ' / 180 dk' : ''}</div>` : ''}
       ${sumTable(yRows, 'Dün soru girişi yok.')}
       ${yNote ? `<a class="small" href="#/not/${y}">Dünün notu →</a>` : ''}
     </div>
 
     <h2>${esc(title)}</h2>
+    <div class="small">⏱ Bugün çalışılan: <b data-clock-today>${fmtMin(dayMs(today))}</b></div>
     ${all.length ? `<div class="small muted">${doneCount}/${all.length} görev tamam${all.length && doneCount === all.length ? ' · bugün seriye sayıldı 🔥' : ' · hepsi bitince gün seriye sayılır'}</div>` : ''}
     ${carry.length ? `<h3 style="margin-top:12px">Devreden görevler (${carry.length})</h3>${carry.map(t => taskCard(t, today)).join('')}` : ''}
     ${carry.length && todays.length ? '<h3 style="margin-top:16px">Bugünün görevleri</h3>' : ''}
@@ -364,6 +423,7 @@ V.gun = async (el, date) => {
     <p class="muted">${fmtLong(date)}${it && it.type === 'ders' ? ' · 180 dk' : ''}</p>
     ${date > todayStr() ? '<div class="card warn small">Bu gün henüz gelmedi. Önden çalıştıysan işaretleyebilirsin.</div>' : ''}
     ${ts.map(t => taskCard(t, date <= todayStr() ? date : todayStr())).join('')}
+    ${dayMs(date) ? `<p class="small">⏱ O gün çalışılan: <b>${fmtMin(dayMs(date))}</b></p>` : ''}
     <h2>O günün soruları</h2><div class="card">${sumTable(rows, 'Bu güne soru girişi yok.')}</div>
     <a class="btn ghost" href="#/not/${date}">O günün notu</a>`;
   bindTasks(el, date <= todayStr() ? date : todayStr(), () => render());
@@ -386,7 +446,7 @@ V.hafta = async (el, end) => {
   el.innerHTML = `<div class="row between"><a class="back" href="#/hafta/${prev}">‹ Önceki</a><a class="back" href="#/hafta/${next}">Sonraki ›</a></div>
     <h1>Haftalık tekrar</h1>
     <p class="muted">${fmtLong(w.start)} – ${fmtLong(w.end)}</p>
-    ${allTs.length ? `<div class="card"><b>${doneN}/${allTs.length}</b> görev tamam<div class="progress"><div style="width:${Math.round(doneN / allTs.length * 100)}%"></div></div></div>` : ''}
+    ${allTs.length ? `<div class="card"><b>${doneN}/${allTs.length}</b> görev tamam · ⏱ ${fmtMin(dayMs(w.start, w.end))} çalışıldı<div class="progress"><div style="width:${Math.round(doneN / allTs.length * 100)}%"></div></div></div>` : ''}
     <h2>Haftanın konuları</h2>
     <div class="card">${rows.length ? sumTable(rows, '') : '<p class="muted small">Bu haftada ders günü yok.</p>'}
       ${rows.length ? '<p class="small muted">Yanlışı ve boşu çok olan konuya öncelik ver.</p>' : ''}</div>
@@ -586,6 +646,7 @@ async function render() {
   const old = $('#app'); const el = old.cloneNode(false); old.replaceWith(el); // eski dinleyicileri temizler
   const dateArg = arg && /^\d{4}-\d{2}-\d{2}$/.test(arg) ? arg : todayStr();
   try { await V[name](el, dateArg); } catch (err) { console.error(err); el.innerHTML = `<div class="card">Bir hata oldu: ${esc(err.message)}</div>`; }
+  timerBar();
   if (render.lastRoute !== h) window.scrollTo(0, 0);
   render.lastRoute = h;
 }
@@ -593,7 +654,7 @@ async function render() {
 async function boot() {
   await DB.open();
   S = (await DB.get('kv', 'state')) || defaultState();
-  S.settings ||= defaultState().settings; S.done ||= {}; S.stats ||= {};
+  S.settings ||= defaultState().settings; S.done ||= {}; S.stats ||= {}; S.time ||= {};
   await save();
   buildCal();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
