@@ -568,7 +568,7 @@ function b64urlToU8(s) { const p = '='.repeat((4 - s.length % 4) % 4); const b =
 
 async function getSubscription() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
-  const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription();
+  const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null;
 }
 const u8ToB64url = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 // Bildirim anahtarı telefonda üretilir; gizli kısmı yalnız GitHub'daki gizli değere gider.
@@ -619,42 +619,60 @@ async function importData() {
   S = { ...defaultState(), ...data.state }; await save(); buildCal(); toast('Yedek yüklendi'); location.hash = '#/';
 }
 
+const SICON = {"cal": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4.5\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M3 9.5h18M8 2.5v4M16 2.5v4\"/></svg>", "rep": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 12a9 9 0 0 1 15.5-6.2L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-15.5 6.2L3 16\"/><path d=\"M3 21v-5h5\"/></svg>", "flag": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 21V4\"/><path d=\"M5 4h11l-2 4 2 4H5\"/></svg>", "moon": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z\"/></svg>", "bell": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8\"/><path d=\"M10.3 21a2 2 0 0 0 3.4 0\"/></svg>", "down": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v12M7 10l5 5 5-5\"/><path d=\"M5 21h14\"/></svg>", "up": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 15V3M7 8l5-5 5 5\"/><path d=\"M5 21h14\"/></svg>", "disk": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><ellipse cx=\"12\" cy=\"5\" rx=\"8\" ry=\"3\"/><path d=\"M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5\"/><path d=\"M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3\"/></svg>", "trash": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14\"/></svg>", "copy": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"8\" y=\"8\" width=\"13\" height=\"13\" rx=\"2\"/><path d=\"M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3\"/></svg>", "send": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m22 2-7 20-4-9-9-4z\"/><path d=\"M22 2 11 13\"/></svg>"};
+
 V.ayarlar = async el => {
   const sub = await getSubscription().catch(() => null);
   const persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : false;
   const est = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
   const perm = 'Notification' in window ? Notification.permission : 'yok';
+  const th = S.settings.theme || 'system';
+  const row = (ic, cls, lbl, right = '') => `<div class="set-row"><span class="set-ic ${cls}">${SICON[ic]}</span><span class="lbl">${lbl}</span>${right}</div>`;
+  const btnRow = (ic, cls, lbl, attr, extra = '') => `<button class="set-row ${extra}" ${attr}><span class="set-ic ${cls}">${SICON[ic]}</span><span class="lbl">${lbl}</span><span class="chev">›</span></button>`;
+  const ago = S.lastBackup ? Math.floor((Date.now() - S.lastBackup) / 86400000) : null;
+
   el.innerHTML = `<h1>Ayarlar</h1>
-    <h2>Program</h2>
-    <div class="card">
-      <label class="small"><b>Başlangıç günü</b></label><input type="date" data-set="start" value="${S.settings.start}">
-      <label class="small" style="display:block;margin-top:10px"><b>Haftalık tekrar günü</b></label>
-      <select data-set="rev"><option value="0" ${S.settings.rev === 0 ? 'selected' : ''}>Pazar</option><option value="6" ${S.settings.rev === 6 ? 'selected' : ''}>Cumartesi</option></select>
-      <p class="small muted">Bitiş: ${fmtLong(CAL.end)}. Değiştirirsen işaretlediğin görevler korunur, günler yeniden dizilir.</p>
-    </div>
 
-    <h2>Bildirimler</h2>
-    <div class="card">
-      <p class="small" style="margin-top:0">Her gün 07.00'de "çalışmaya başla", 20.00'de "notunu yaz" hatırlatması.</p>
-      ${!isStandalone() ? `<div class="card warn small">Bildirim için uygulamayı ana ekrandan açman gerekiyor. Safari'de <b>Paylaş → Ana Ekrana Ekle</b>, sonra ana ekrandaki YKS Koçum simgesinden aç.</div>` : ''}
-      ${sub ? `<p class="small d-c"><b>✓ Bu telefon bildirime kayıtlı.</b></p>
-        <p class="small">Son adım: kurulum kodunu kopyala, GitHub'da <b>PUSH_CONFIG</b> adlı gizli değere yapıştır (adımlar README'de). Bir kere yapman yeter. Bu kod gizli: başka yere paylaşma.</p>
-        <pre class="code" id="subjson">${S.vapid ? esc(setupCode(sub)) : 'Kayıt eski: "Kaydı kaldır" deyip yeniden aç.'}</pre>
-        <div class="row wrap"><button class="btn sm" data-copy>Kurulum kodunu kopyala</button><button class="btn ghost sm" data-test>Bu telefonda deneme bildirimi</button><button class="btn danger sm" data-unsub>Kaydı kaldır</button></div>`
-      : `<button class="btn" data-push>Bildirimleri aç</button><p class="small muted">İzin durumu: ${perm}</p>`}
+    <div class="set-h">Görünüm</div>
+    <div class="set">
+      <div class="set-row"><span class="set-ic s">${SICON.moon}</span>
+        <div class="seg" role="radiogroup">${[['light', 'Aydınlık'], ['dark', 'Karanlık'], ['system', 'Sistem']].map(([k, l]) => `<button class="${th === k ? 'on' : ''}" data-theme="${k}">${l}</button>`).join('')}</div></div>
     </div>
+    <div class="set-f">"Sistem" seçiliyse iPhone'un açık/koyu ayarını izler.</div>
 
-    <h2>Yedekleme</h2>
-    <div class="card">
-      <p class="small" style="margin-top:0">Bütün verilerin (işaretler, soru sayıları, yanlış fotoğrafları, notlar) yalnız bu telefonda. Haftada bir yedek alıp Dosyalar'a ya da iCloud Drive'a kaydet.</p>
-      <div class="row wrap"><button class="btn" data-export>⬇ Yedek al</button><button class="btn ghost" data-import>⬆ Yedeği geri yükle</button></div>
-      <p class="small muted">Son yedek: ${S.lastBackup ? new Date(S.lastBackup).toLocaleString('tr-TR') : 'hiç alınmadı'}
-      ${est ? ` · Kullanılan alan: ${(est.usage / 1048576).toFixed(1)} MB` : ''} · Kalıcı depolama: ${persisted ? 'açık' : 'kapalı'}</p>
+    <div class="set-h">Program</div>
+    <div class="set">
+      ${row('cal', '', 'Başlangıç', `<input type="date" data-set="start" value="${S.settings.start}">`)}
+      ${row('rep', 'o', 'Tekrar günü', `<select data-set="rev"><option value="0" ${S.settings.rev === 0 ? 'selected' : ''}>Pazar</option><option value="6" ${S.settings.rev === 6 ? 'selected' : ''}>Cumartesi</option></select>`)}
+      ${row('flag', 'g', 'Bitiş', `<span class="val">${fmtLong(CAL.end)}</span>`)}
     </div>
+    <div class="set-f">Değiştirirsen işaretlediğin görevler korunur, günler yeniden dizilir.</div>
 
-    <h2>Sıfırla</h2>
-    <div class="card"><button class="btn danger" data-reset>Bütün verileri sil</button><p class="small muted">Önce yedek al. Geri alınamaz.</p></div>
-    <p class="small muted">YKS Koçum · sürüm ${window.APP_VERSION || ''}</p>`;
+    <div class="set-h">Bildirimler</div>
+    <div class="set">
+      ${row('bell', 'r', '07.00 ve 20.00 hatırlatma', `<span class="val"><span class="status-dot ${sub ? 'on' : ''}"></span>${sub ? 'Açık' : 'Kapalı'}</span>`)}
+      ${!sub ? btnRow('bell', 'r', 'Bildirimleri aç', 'data-push', 'act') : `
+        ${btnRow('copy', 's', 'Kurulum kodunu kopyala', 'data-copy', 'act')}
+        ${btnRow('send', 's', 'Deneme bildirimi', 'data-test')}
+        ${btnRow('trash', 's', 'Kaydı kaldır', 'data-unsub', 'danger')}
+        <pre class="code" id="subjson" hidden>${S.vapid ? esc(setupCode(sub)) : ''}</pre>`}
+    </div>
+    <div class="set-f">${!isStandalone() ? 'Bildirim için uygulamayı ana ekrandan açman gerekir: Safari → Paylaş → Ana Ekrana Ekle.' : sub ? 'Kodu GitHub\'da PUSH_CONFIG gizli değerine yapıştır. Bir kere yeterli; kod gizlidir, paylaşma.' : `İzin durumu: ${perm}`}</div>
+
+    <div class="set-h">Yedekleme</div>
+    <div class="set">
+      ${btnRow('down', 'g', 'Yedek al', 'data-export', 'act')}
+      ${btnRow('up', 'o', 'Yedeği geri yükle', 'data-import')}
+      ${row('disk', 's', 'Son yedek', `<span class="val">${ago === null ? 'Hiç' : ago === 0 ? 'Bugün' : `${ago} gün önce`}</span>`)}
+      ${row('disk', 's', 'Kullanılan alan', `<span class="val">${est ? (est.usage / 1048576).toFixed(1) + ' MB' : '–'}</span>`)}
+    </div>
+    <div class="set-f">Veriler yalnız bu telefonda${persisted ? ' (kalıcı depolama açık)' : ''}. Haftada bir yedek alıp Dosyalar'a ya da iCloud Drive'a kaydet.</div>
+
+    <div class="set-h">Tehlikeli bölge</div>
+    <div class="set">${btnRow('trash', 'r', 'Bütün verileri sil', 'data-reset', 'danger')}</div>
+
+    <div class="about">YKS Koçum · sürüm ${window.APP_VERSION || ''}</div>`;
+
   el.onchange = async e => {
     const s = e.target.closest('[data-set]'); if (!s) return;
     if (s.dataset.set === 'start' && s.value) S.settings.start = s.value;
@@ -662,19 +680,32 @@ V.ayarlar = async el => {
     await save(); buildCal(); render(); toast('Program güncellendi');
   };
   el.onclick = async e => {
+    const tb = e.target.closest('[data-theme]');
+    if (tb) { S.settings.theme = tb.dataset.theme; await save(); applyTheme(); render(); return; }
     if (e.target.closest('[data-push]')) return enablePush().catch(err => alert('Bildirim açılamadı: ' + err.message));
-    if (e.target.closest('[data-copy]')) { await navigator.clipboard.writeText($('#subjson').textContent).then(() => toast('Kopyalandı'), () => toast('Kopyalanamadı, elle seç')); return; }
+    if (e.target.closest('[data-copy]')) { await navigator.clipboard.writeText($('#subjson').textContent).then(() => toast('Kopyalandı'), () => toast('Kopyalanamadı')); return; }
     if (e.target.closest('[data-test]')) { const reg = await navigator.serviceWorker.ready; reg.showNotification('YKS Koçum', { body: 'Bildirimler çalışıyor 👍', icon: 'icons/icon-192.png' }); return; }
-    if (e.target.closest('[data-unsub]')) { const s = await getSubscription(); if (s) await s.unsubscribe(); render(); return; }
+    if (e.target.closest('[data-unsub]')) { if (!confirm('Bildirim kaydı kaldırılsın mı?')) return; const s = await getSubscription(); if (s) await s.unsubscribe(); render(); return; }
     if (e.target.closest('[data-export]')) return exportData();
     if (e.target.closest('[data-import]')) return importData();
     if (e.target.closest('[data-reset]')) {
       if (confirm('Bütün veriler silinsin mi? Geri alınamaz.') && confirm('Emin misin?')) {
-        await DB.clear('wrongs'); await DB.clear('notes'); S = defaultState(); await save(); buildCal(); location.hash = '#/';
+        await DB.clear('wrongs'); await DB.clear('notes'); S = defaultState(); await save(); buildCal(); applyTheme(); location.hash = '#/';
       }
     }
   };
 };
+
+// ---------- Tema ----------
+const darkMQ = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const pref = (S && S.settings.theme) || 'system';
+  const dark = pref === 'dark' || (pref === 'system' && darkMQ.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  localStorage.setItem('theme', pref);
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = dark ? '#0e0e10' : '#f6f7f9';
+}
+darkMQ.addEventListener?.('change', () => applyTheme());
 
 // ---------- Yönlendirme ----------
 async function render() {
@@ -698,6 +729,7 @@ async function boot() {
   S.settings ||= defaultState().settings; S.done ||= {}; S.stats ||= {}; S.time ||= {};
   await save();
   buildCal();
+  applyTheme();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   window.addEventListener('hashchange', render);
   // Gün değişince ve uygulama öne gelince yenile
