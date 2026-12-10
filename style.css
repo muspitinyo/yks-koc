@@ -1,5 +1,5 @@
 :root {
-  --blue: #1d4ed8; --blue-soft: #eff4ff; --ink: #0a0a0a; --muted: #6b7280;
+  --blue: #7a2e3a; --blue-soft: #f5ecee; --ink: #0a0a0a; --muted: #6b7280;
   --line: #e5e7eb; --ok: #15803d; --ok-soft: #ecfdf3; --bad: #b91c1c; --bad-soft: #fef2f2;
   --warn: #b45309; --warn-soft: #fffbeb; --bg: #f6f7f9;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
@@ -23,7 +23,7 @@ a { color: var(--blue); }
 
 .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 10px 0; }
 .card.blue { background: var(--blue); color: #fff; border-color: var(--blue); }
-.card.soft { background: var(--blue-soft); border-color: #dbe5ff; }
+.card.soft { background: var(--blue-soft); border-color: #ead7db; }
 .card.warn { background: var(--warn-soft); border-color: #fde68a; }
 
 .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
@@ -118,7 +118,7 @@ ol.steps { padding-left: 20px; } ol.steps li { margin: 6px 0; }
 .clock { font: 700 20px/1 ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
 .clock.over { color: var(--warn); }
 #timerbar { position: fixed; left: 8px; right: 8px; bottom: calc(62px + var(--safe-b)); z-index: 11; display: flex; gap: 8px; align-items: center;
-  background: var(--blue); color: #fff; border-radius: 14px; padding: 8px 10px; box-shadow: 0 6px 20px rgba(29,78,216,.35); max-width: 620px; margin: 0 auto; }
+  background: var(--blue); color: #fff; border-radius: 14px; padding: 8px 10px; box-shadow: 0 6px 20px rgba(122,46,58,.35); max-width: 620px; margin: 0 auto; }
 #timerbar .clock { font-size: 22px; }
 #timerbar .btn.ghost { background: #fff; }
 body:has(#timerbar) main { padding-bottom: calc(150px + var(--safe-b)); }
@@ -170,7 +170,7 @@ body:has(#timerbar) main { padding-bottom: calc(150px + var(--safe-b)); }
 .drow + .drow { border-top: 1px solid var(--line); }
 .dnum { width: 44px; height: 44px; flex: none; border-radius: 12px; background: #f3f4f6; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; }
 .dnum b { font: 700 18px Arial, sans-serif; } .dnum small { font-size: 11px; color: var(--muted); }
-.is-today .dnum { background: var(--blue); color: #fff; } .is-today .dnum small { color: #dbe5ff; }
+.is-today .dnum { background: var(--blue); color: #fff; } .is-today .dnum small { color: #ead7db; }
 .dname { font-weight: 600; font-size: 16px; }
 .dst { font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 99px; }
 .dst.ok { background: var(--ok-soft); color: var(--ok); } .dst.miss { background: var(--bad-soft); color: var(--bad); } .dst.today { background: var(--blue-soft); color: var(--blue); }
@@ -183,10 +183,13 @@ body:has(#timerbar) main { padding-bottom: calc(150px + var(--safe-b)); }
 #tabs a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 60px; padding: 6px 0;
   border-radius: 19px; color: #8a909b; font-size: 11px; font-weight: 600; letter-spacing: .1px; transition: background .2s, color .2s; }
 #tabs a svg { width: 25px; height: 25px; }
-#tabs a.on { background: var(--blue); color: #fff; box-shadow: 0 6px 14px rgba(29,78,216,.32); }
+#tabs a.on { background: var(--blue); color: #fff; box-shadow: 0 6px 14px rgba(122,46,58,.32); }
 #tabs a:active { transform: scale(.96); }
 main { padding-bottom: calc(110px + var(--safe-b)); }
 #timerbar { bottom: calc(96px + var(--safe-b)); left: 12px; right: 12px; border-radius: 20px; }
 body:has(#timerbar) main { padding-bottom: calc(180px + var(--safe-b)); }
 #toast { bottom: calc(100px + var(--safe-b)); }
 .thumb img { object-position: top; }
+.thumb img { object-position: left top; }
+.timer .btn, .timer .small { white-space: nowrap; }
+.timer .btn { padding: 7px 9px; }
