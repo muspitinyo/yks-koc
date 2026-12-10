@@ -175,3 +175,17 @@ body:has(#timerbar) main { padding-bottom: calc(150px + var(--safe-b)); }
 .dst { font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 99px; }
 .dst.ok { background: var(--ok-soft); color: var(--ok); } .dst.miss { background: var(--bad-soft); color: var(--bad); } .dst.today { background: var(--blue-soft); color: var(--blue); }
 .drow .chev { font-size: 22px; }
+
+/* Alt sekme çubuğu: yüzen, yuvarlak, çizgi ikonlar */
+#tabs { left: 12px; right: 12px; bottom: calc(10px + var(--safe-b)); padding: 7px; gap: 4px; max-width: 520px; margin: 0 auto;
+  background: rgba(255,255,255,.92); backdrop-filter: saturate(180%) blur(16px); -webkit-backdrop-filter: saturate(180%) blur(16px);
+  border: 1px solid rgba(0,0,0,.06); border-radius: 26px; box-shadow: 0 10px 30px rgba(15,23,42,.12), 0 2px 6px rgba(15,23,42,.06); }
+#tabs a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 60px; padding: 6px 0;
+  border-radius: 19px; color: #8a909b; font-size: 11px; font-weight: 600; letter-spacing: .1px; transition: background .2s, color .2s; }
+#tabs a svg { width: 25px; height: 25px; }
+#tabs a.on { background: var(--blue); color: #fff; box-shadow: 0 6px 14px rgba(29,78,216,.32); }
+#tabs a:active { transform: scale(.96); }
+main { padding-bottom: calc(110px + var(--safe-b)); }
+#timerbar { bottom: calc(96px + var(--safe-b)); left: 12px; right: 12px; border-radius: 20px; }
+body:has(#timerbar) main { padding-bottom: calc(180px + var(--safe-b)); }
+#toast { bottom: calc(100px + var(--safe-b)); }
