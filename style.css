@@ -189,3 +189,4 @@ main { padding-bottom: calc(110px + var(--safe-b)); }
 #timerbar { bottom: calc(96px + var(--safe-b)); left: 12px; right: 12px; border-radius: 20px; }
 body:has(#timerbar) main { padding-bottom: calc(180px + var(--safe-b)); }
 #toast { bottom: calc(100px + var(--safe-b)); }
+.thumb img { object-position: top; }

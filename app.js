@@ -377,8 +377,7 @@ V.bugun = async el => {
       ${todays.map(t => taskCard(t, today)).join('')}`
     : `<p class="muted small pad-x">${today < S.settings.start ? `Program ${fmtLong(S.settings.start)} başlıyor. Görevlerin burada çıkacak.` : 'Bugün için görev yok.'}</p>`;
 
-  const yBody = `${ysum ? `<p class="pad-x" style="margin-top:0">${esc(ysum.text)}</p>` : ''}
-      <div class="pad-x">${sumTable(yRows, 'Dün soru girişi yok.')}</div>
+  const yBody = `<div class="pad-x">${sumTable(yRows, 'Dün soru girişi yok.')}</div>
       ${yNote ? `<a class="link-row" href="#/not/${y}">Dünün notu ›</a>` : ''}`;
 
   el.innerHTML = `
