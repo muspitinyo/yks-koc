@@ -9,12 +9,12 @@
 
 ## Bildirimler (07.00 ve 20.00)
 Gönderici, bu depodaki GitHub Actions işi (`.github/workflows/bildirim.yml`). Ücretsizdir.
-1. Uygulamada **Ayarlar → Bildirimleri aç** → izin ver.
-2. **Kodu kopyala**.
-3. GitHub'da depo → Settings → Secrets and variables → Actions → **New repository secret**: adı `PUSH_SUBSCRIPTION`, değeri kopyaladığın kod.
+1. Uygulamayı ana ekrandan aç, **Ayarlar → Bildirimleri aç** → izin ver.
+2. **Kurulum kodunu kopyala** (gizli bir koddur, kimseyle paylaşma).
+3. GitHub'da depo → Settings → Secrets and variables → Actions → **New repository secret**: adı `PUSH_CONFIG`, değeri kopyaladığın kod → Add secret.
 4. Actions sekmesi → Bildirim → Run workflow ile dene.
 
-`VAPID_PRIVATE_KEY` gizli değeri de gerekir (kurulumda eklendi). GitHub zamanlanmış işleri bazen 5–30 dakika geç çalıştırır.
+Bildirim anahtarı telefonda üretilir; yalnız senin GitHub gizli değerinde durur. GitHub zamanlanmış işleri bazen 5–30 dakika geç çalıştırır. Telefon değişirse ya da bildirim kesilirse 1–3. adımları tekrarla.
 
 ## Yedek
 Ayarlar → **Yedek al** bir `.json` dosyası verir (fotoğraflar dahil). Dosyalar ya da iCloud Drive'a kaydet. **Yedeği geri yükle** ile geri alınır.

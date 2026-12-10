@@ -1,5 +1,5 @@
 // YKS Koçum service worker: çevrimdışı çalışma ve bildirimler
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'yks-koc-' + VERSION;
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'program.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];

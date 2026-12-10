@@ -9,24 +9,21 @@ const MESAJ = {
 const msg = MESAJ[kind];
 if (!msg) throw new Error('Bilinmeyen bildirim türü: ' + kind);
 
-const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, PUSH_SUBSCRIPTION } = process.env;
-if (!VAPID_PRIVATE_KEY || !PUSH_SUBSCRIPTION) {
-  console.log('PUSH_SUBSCRIPTION ya da VAPID_PRIVATE_KEY tanımlı değil; bildirim atlanıyor.');
-  process.exit(0);
-}
-webpush.setVapidDetails('https://github.com/', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
-
-let subs = JSON.parse(PUSH_SUBSCRIPTION);
-if (!Array.isArray(subs)) subs = [subs];
+// PUSH_CONFIG: uygulamadaki "Kurulum kodu" ({pub, priv, sub}); birden çok telefon için dizi olabilir.
+const raw = process.env.PUSH_CONFIG;
+if (!raw) { console.log('PUSH_CONFIG gizli değeri yok; bildirim atlanıyor.'); process.exit(0); }
+let cfgs = JSON.parse(raw);
+if (!Array.isArray(cfgs)) cfgs = [cfgs];
 let fail = 0;
-for (const sub of subs) {
+for (const { pub, priv, sub } of cfgs) {
   try {
+    webpush.setVapidDetails('https://github.com/muspitinyo/yks-koc', pub, priv);
     await webpush.sendNotification(sub, JSON.stringify(msg), { TTL: 3 * 3600, urgency: 'high' });
-    console.log('Gönderildi:', sub.endpoint.slice(0, 40) + '…');
+    console.log('Gönderildi.');
   } catch (e) {
     fail++;
     console.error('Gönderilemedi:', e.statusCode, e.body || e.message);
-    if (e.statusCode === 404 || e.statusCode === 410) console.error('Kayıt süresi dolmuş: uygulamada Ayarlar → Bildirimler kodunu yeniden kopyalayıp PUSH_SUBSCRIPTION gizli değerini güncelle.');
+    if (e.statusCode === 404 || e.statusCode === 410) console.error('Kayıt süresi dolmuş: uygulamada Ayarlar → Bildirimler → kurulum kodunu yeniden kopyalayıp PUSH_CONFIG gizli değerini güncelle.');
   }
 }
-if (fail === subs.length) process.exit(1);
+if (fail === cfgs.length) process.exit(1);

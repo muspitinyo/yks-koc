@@ -467,14 +467,27 @@ async function getSubscription() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
   const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription();
 }
+const u8ToB64url = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// Bildirim anahtarı telefonda üretilir; gizli kısmı yalnız GitHub'daki gizli değere gider.
+async function ensureVapid() {
+  if (S.vapid) return S.vapid;
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+  const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  S.vapid = { pub: u8ToB64url(pub), priv: jwk.d }; await save();
+  return S.vapid;
+}
+const setupCode = (sub) => JSON.stringify({ pub: S.vapid.pub, priv: S.vapid.priv, sub });
 async function enablePush() {
   if (!isStandalone()) { alert('Bildirimler için önce uygulamayı ana ekrana ekle: Safari\'de Paylaş → "Ana Ekrana Ekle". Sonra uygulamayı ana ekrandan aç.'); return; }
   if (!('PushManager' in window)) { alert('Bu cihaz web bildirimini desteklemiyor. iOS 16.4 veya üstü gerekir.'); return; }
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') { alert('Bildirim izni verilmedi. Ayarlar → Bildirimler → YKS Koçum\'dan açabilirsin.'); return; }
+  const v = await ensureVapid();
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToU8(CONFIG.VAPID_PUBLIC_KEY) });
+  if (sub) await sub.unsubscribe();
+  await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToU8(v.pub) });
   render();
 }
 
@@ -522,9 +535,9 @@ V.ayarlar = async el => {
       <p class="small" style="margin-top:0">Her gün 07.00'de "çalışmaya başla", 20.00'de "notunu yaz" hatırlatması.</p>
       ${!isStandalone() ? `<div class="card warn small">Bildirim için uygulamayı ana ekrandan açman gerekiyor. Safari'de <b>Paylaş → Ana Ekrana Ekle</b>, sonra ana ekrandaki YKS Koçum simgesinden aç.</div>` : ''}
       ${sub ? `<p class="small d-c"><b>✓ Bu telefon bildirime kayıtlı.</b></p>
-        <p class="small">Kurulumun son adımı: aşağıdaki kodu kopyala ve GitHub'da <b>PUSH_SUBSCRIPTION</b> gizli değerine yapıştır (adımlar README'de). Bir kere yapman yeter.</p>
-        <pre class="code" id="subjson">${esc(JSON.stringify(sub))}</pre>
-        <div class="row wrap"><button class="btn sm" data-copy>Kodu kopyala</button><button class="btn ghost sm" data-test>Bu telefonda deneme bildirimi</button><button class="btn danger sm" data-unsub>Kaydı kaldır</button></div>`
+        <p class="small">Son adım: kurulum kodunu kopyala, GitHub'da <b>PUSH_CONFIG</b> adlı gizli değere yapıştır (adımlar README'de). Bir kere yapman yeter. Bu kod gizli: başka yere paylaşma.</p>
+        <pre class="code" id="subjson">${S.vapid ? esc(setupCode(sub)) : 'Kayıt eski: "Kaydı kaldır" deyip yeniden aç.'}</pre>
+        <div class="row wrap"><button class="btn sm" data-copy>Kurulum kodunu kopyala</button><button class="btn ghost sm" data-test>Bu telefonda deneme bildirimi</button><button class="btn danger sm" data-unsub>Kaydı kaldır</button></div>`
       : `<button class="btn" data-push>Bildirimleri aç</button><p class="small muted">İzin durumu: ${perm}</p>`}
     </div>
 
