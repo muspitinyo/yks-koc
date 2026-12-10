@@ -2,6 +2,7 @@
   --blue: #1d4ed8; --blue-soft: #eff4ff; --ink: #0a0a0a; --muted: #6b7280;
   --line: #e5e7eb; --ok: #15803d; --ok-soft: #ecfdf3; --bad: #b91c1c; --bad-soft: #fef2f2;
   --warn: #b45309; --warn-soft: #fffbeb; --bg: #f6f7f9;
+  --bordo: #7a2e3a; --bordo-soft: #f5ecee; --bordo-line: #e3c9ce;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -190,3 +191,26 @@ main { padding-bottom: calc(110px + var(--safe-b)); }
 body:has(#timerbar) main { padding-bottom: calc(180px + var(--safe-b)); }
 #toast { bottom: calc(100px + var(--safe-b)); }
 .thumb img { object-position: top; }
+
+/* İkinci renk: mat bordo */
+.chip.on { background: var(--bordo); border-color: var(--bordo); }
+#toast { background: var(--bordo); }
+.task.late { border-color: var(--bordo-line); }
+.tag.late { background: var(--bordo-soft); color: var(--bordo); }
+.clock.over { color: var(--bordo); }
+.y-c { color: var(--bordo); }
+.dyb .y input { border-color: var(--bordo-line); }
+.dst.miss { background: var(--bordo-soft); color: var(--bordo); }
+.sub-h { color: var(--bordo); }
+.cards > :nth-child(odd) .sec-ic, .cards > .sec-row:nth-child(odd) .sec-ic { background: var(--bordo-soft); }
+.pill b { color: var(--bordo); }
+.back { color: var(--bordo); }
+.btn.danger { color: var(--bordo); border-color: var(--bordo-line); }
+.day.rev, .drow .dname:has(+ *) {}
+.greet h1 { color: var(--bordo); }
+.wk .tag { background: var(--bordo-soft); color: var(--bordo); }
+.thumb .solved { background: var(--ok); }
+#timerbar { background: var(--bordo); box-shadow: 0 6px 20px rgba(122,46,58,.35); }
+.thumb img { object-position: left top; }
+.timer .btn, .timer .small { white-space: nowrap; }
+.timer .btn { padding: 7px 9px; }

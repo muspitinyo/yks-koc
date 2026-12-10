@@ -5,4 +5,4 @@ window.CONFIG = {
   DEFAULT_START: '2026-12-11',
   DEFAULT_REV: 0 // 0 = Pazar, 6 = Cumartesi
 };
-window.APP_VERSION = '1.8';
+window.APP_VERSION = '1.9';
