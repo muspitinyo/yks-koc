@@ -53,7 +53,7 @@ const DB = {
 let S = null;
 const defaultState = () => ({
   v: 1,
-  settings: { start: CONFIG.DEFAULT_START, rev: CONFIG.DEFAULT_REV },
+  settings: { start: CONFIG.DEFAULT_START, rev: CONFIG.DEFAULT_REV, name: 'Şef', accent: 'bordo', theme: 'system', notif: { sabah: '07:00', aksam: '20:00' } },
   done: {},   // görevId -> tamamlandığı gün (YYYY-MM-DD)
   stats: {},  // gün -> görevId -> {d, y, b}
   time: {},   // gün -> görevId -> çalışılan ms
@@ -200,8 +200,22 @@ function stopTimer() {
   day[S.timer.taskId] = (day[S.timer.taskId] || 0) + runningMs();
   S.timer = null;
 }
+let audioCtx = null;
+function unlockAudio() { try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch {} }
+function alarm() {
+  try {
+    unlockAudio(); const t0 = audioCtx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+      const t = t0 + i * 0.45; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      o.start(t); o.stop(t + 0.32);
+    }
+  } catch {}
+  navigator.vibrate?.([300, 150, 300, 150, 300]);
+}
 async function timerAction(act, id) {
-  if (act === 'start') { stopTimer(); S.timer = { taskId: id, startedAt: Date.now() }; }
+  if (act === 'start') { unlockAudio(); stopTimer(); const t = CAL.tasks[id]; S.timer = { taskId: id, startedAt: Date.now(), alerted: !!(t && t.dk && loggedMs(id) >= t.dk * 60000) }; }
   if (act === 'pause') stopTimer();
   if (act === 'finish') { if (S.timer && S.timer.taskId === id) stopTimer(); if (!S.done[id]) S.done[id] = todayStr(); toast(`Bitti · ${fmtMin(loggedMs(id))}`); }
   await save(); render();
@@ -220,7 +234,11 @@ function timerHtml(t) {
 setInterval(() => {
   if (!S || !S.timer) return;
   const id = S.timer.taskId, t = CAL.tasks[id];
-  for (const el of $$(`[data-clock="${id}"]`)) { const ms = taskMs(id); el.textContent = fmtDur(ms); if (t && t.dk) el.classList.toggle('over', ms > t.dk * 60000); }
+  const ms = taskMs(id);
+  for (const el of $$(`[data-clock="${id}"]`)) { el.textContent = fmtDur(ms); if (t && t.dk) el.classList.toggle('over', ms > t.dk * 60000); }
+  if (t && t.dk && ms >= t.dk * 60000 && S.timer.alerted !== true) {
+    S.timer.alerted = true; save(); alarm(); toast(`⏰ ${t.konu}: ${t.dk} dakika doldu`);
+  }
   for (const el of $$('[data-clock-today]')) el.textContent = fmtMin(dayMs(todayStr()));
 }, 1000);
 function timerBar() {
@@ -386,7 +404,8 @@ V.bugun = async el => {
       <span class="pill">🔥 <b>${cur}</b>${best > cur ? ` <span class="muted">/ ${best}</span>` : ''}</span>
       <span class="pill">📘 <b>${lessonsDone}</b>/${PROGRAM.length}</span>
     </div>
-    <div class="greet"><h1>Merhaba Şef</h1><div class="muted small">${fmtLong(today)}</div></div>
+    ${backupDue() ? `<div class="banner"><span>💾</span><span class="grow"><b>Yedek zamanı</b><br><span class="small">${S.lastBackup ? `Son yedek ${Math.floor((Date.now() - S.lastBackup) / 86400000)} gün önce.` : 'Henüz hiç yedek almadın.'} Verilerin yalnız bu telefonda.</span></span><button class="btn sm" data-backup>Yedek al</button></div>` : ''}
+    <div class="greet"><h1>Merhaba ${esc(S.settings.name || 'Şef')}</h1><div class="muted small">${fmtLong(today)}</div></div>
     <div class="cards">
       ${section('dun', '🗓️', 'Dün', ysum ? esc(ysum.text.replace(/^Dün \([^)]*\)\s*/, '').replace(/^./, c => c.toLocaleUpperCase('tr'))) : fmtLong(y), yBody)}
       ${section('bugun', '📚', esc(title), todaySub, todayBody)}
@@ -399,7 +418,13 @@ V.bugun = async el => {
     const o = openSecs(); o[d.dataset.sec] = d.open; localStorage.setItem('openSecs', JSON.stringify(o));
   }, true);
   bindTasks(el, today, () => render());
+  el.addEventListener('click', e => { if (e.target.closest('[data-backup]')) exportData(); });
 };
+// Program başladıysa ve 7 günden uzun süredir yedek yoksa
+function backupDue() {
+  if (todayStr() < addDays(S.settings.start, 6)) return false;
+  return !S.lastBackup || Date.now() - S.lastBackup > 7 * 86400000;
+}
 
 function programWeeks() {
   const weeks = [];
@@ -568,7 +593,9 @@ function b64urlToU8(s) { const p = '='.repeat((4 - s.length % 4) % 4); const b =
 
 async function getSubscription() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
-  const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null;
+  let reg = await navigator.serviceWorker.getRegistration();
+  if (!reg) reg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 3000))]);
+  return reg ? reg.pushManager.getSubscription() : null;
 }
 const u8ToB64url = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 // Bildirim anahtarı telefonda üretilir; gizli kısmı yalnız GitHub'daki gizli değere gider.
@@ -580,7 +607,7 @@ async function ensureVapid() {
   S.vapid = { pub: u8ToB64url(pub), priv: jwk.d }; await save();
   return S.vapid;
 }
-const setupCode = (sub) => JSON.stringify({ pub: S.vapid.pub, priv: S.vapid.priv, sub });
+const setupCode = (sub) => JSON.stringify({ pub: S.vapid.pub, priv: S.vapid.priv, sub, times: S.settings.notif, name: S.settings.name });
 async function enablePush() {
   if (!isStandalone()) { alert('Bildirimler için önce uygulamayı ana ekrana ekle: Safari\'de Paylaş → "Ana Ekrana Ekle". Sonra uygulamayı ana ekrandan aç.'); return; }
   if (!('PushManager' in window)) { alert('Bu cihaz web bildirimini desteklemiyor. iOS 16.4 veya üstü gerekir.'); return; }
@@ -619,7 +646,10 @@ async function importData() {
   S = { ...defaultState(), ...data.state }; await save(); buildCal(); toast('Yedek yüklendi'); location.hash = '#/';
 }
 
-const SICON = {"cal": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4.5\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M3 9.5h18M8 2.5v4M16 2.5v4\"/></svg>", "rep": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 12a9 9 0 0 1 15.5-6.2L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-15.5 6.2L3 16\"/><path d=\"M3 21v-5h5\"/></svg>", "flag": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 21V4\"/><path d=\"M5 4h11l-2 4 2 4H5\"/></svg>", "moon": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z\"/></svg>", "bell": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8\"/><path d=\"M10.3 21a2 2 0 0 0 3.4 0\"/></svg>", "down": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v12M7 10l5 5 5-5\"/><path d=\"M5 21h14\"/></svg>", "up": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 15V3M7 8l5-5 5 5\"/><path d=\"M5 21h14\"/></svg>", "disk": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><ellipse cx=\"12\" cy=\"5\" rx=\"8\" ry=\"3\"/><path d=\"M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5\"/><path d=\"M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3\"/></svg>", "trash": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14\"/></svg>", "copy": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"8\" y=\"8\" width=\"13\" height=\"13\" rx=\"2\"/><path d=\"M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3\"/></svg>", "send": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m22 2-7 20-4-9-9-4z\"/><path d=\"M22 2 11 13\"/></svg>"};
+const SICON = {"cal": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4.5\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M3 9.5h18M8 2.5v4M16 2.5v4\"/></svg>", "rep": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 12a9 9 0 0 1 15.5-6.2L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-15.5 6.2L3 16\"/><path d=\"M3 21v-5h5\"/></svg>", "flag": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 21V4\"/><path d=\"M5 4h11l-2 4 2 4H5\"/></svg>", "moon": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z\"/></svg>", "bell": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8\"/><path d=\"M10.3 21a2 2 0 0 0 3.4 0\"/></svg>", "down": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v12M7 10l5 5 5-5\"/><path d=\"M5 21h14\"/></svg>", "up": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 15V3M7 8l5-5 5 5\"/><path d=\"M5 21h14\"/></svg>", "disk": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><ellipse cx=\"12\" cy=\"5\" rx=\"8\" ry=\"3\"/><path d=\"M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5\"/><path d=\"M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3\"/></svg>", "trash": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14\"/></svg>", "copy": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"8\" y=\"8\" width=\"13\" height=\"13\" rx=\"2\"/><path d=\"M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3\"/></svg>", "send": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m22 2-7 20-4-9-9-4z\"/><path d=\"M22 2 11 13\"/></svg>", "user": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21a8 8 0 0 1 16 0\"/></svg>", "sun": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4\"/></svg>"};
+
+const ACCENTS = [['bordo', 'Bordo', '#7a2e3a'], ['orman', 'Orman', '#2f5d4a'], ['lacivert', 'Lacivert', '#2c3e66'], ['bakir', 'Bakır', '#8a5a2b']];
+const TIMES = (() => { const a = []; for (let h = 5; h <= 23; h++) for (const m of ['00', '30']) a.push(`${String(h).padStart(2, '0')}:${m}`); return a; })();
 
 V.ayarlar = async el => {
   const sub = await getSubscription().catch(() => null);
@@ -636,9 +666,19 @@ V.ayarlar = async el => {
     <div class="set-h">Görünüm</div>
     <div class="set">
       <div class="set-row"><span class="set-ic s">${SICON.moon}</span>
-        <div class="seg" role="radiogroup">${[['light', 'Aydınlık'], ['dark', 'Karanlık'], ['system', 'Sistem']].map(([k, l]) => `<button class="${th === k ? 'on' : ''}" data-theme="${k}">${l}</button>`).join('')}</div></div>
+        <div class="seg" role="radiogroup">${[['light', 'Aydınlık'], ['dark', 'Karanlık'], ['system', 'Sistem']].map(([k, l]) => `<button class="${th === k ? 'on' : ''}" data-themepick="${k}">${l}</button>`).join('')}</div></div>
+    </div>
+    <div class="set">
+      <div class="set-row"><span class="lbl">Renk</span>
+        <div class="swatches">${ACCENTS.map(([k, l, c]) => `<button class="sw ${(S.settings.accent || 'bordo') === k ? 'on' : ''}" data-accent="${k}" style="--c:${c}" aria-label="${l}"><span></span><small>${l}</small></button>`).join('')}</div></div>
     </div>
     <div class="set-f">"Sistem" seçiliyse iPhone'un açık/koyu ayarını izler.</div>
+
+    <div class="set-h">Profil</div>
+    <div class="set">
+      <div class="set-row"><span class="set-ic">${SICON.user}</span><span class="lbl">Adın</span><input type="text" class="txt" data-name maxlength="20" value="${esc(S.settings.name || 'Şef')}" placeholder="Şef"></div>
+    </div>
+    <div class="set-f">Ana ekranda ve sabah bildiriminde bu adla seslenilir.</div>
 
     <div class="set-h">Program</div>
     <div class="set">
@@ -650,13 +690,16 @@ V.ayarlar = async el => {
 
     <div class="set-h">Bildirimler</div>
     <div class="set">
-      ${row('bell', 'r', '07.00 ve 20.00 hatırlatma', `<span class="val"><span class="status-dot ${sub ? 'on' : ''}"></span>${sub ? 'Açık' : 'Kapalı'}</span>`)}
+      ${row('bell', 'r', 'Durum', `<span class="val"><span class="status-dot ${sub ? 'on' : ''}"></span>${sub ? 'Açık' : perm === 'granted' ? 'İzin var, kurulum eksik' : 'Kapalı'}</span>`)}
+      ${row('sun', 'o', 'Sabah: çalışmaya başla', `<select data-notif="sabah">${TIMES.map(t => `<option ${S.settings.notif.sabah === t ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
+      ${row('moon', 's', 'Akşam: notunu yaz', `<select data-notif="aksam">${TIMES.map(t => `<option ${S.settings.notif.aksam === t ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
       ${!sub ? btnRow('bell', 'r', 'Bildirimleri aç', 'data-push', 'act') : `
         ${btnRow('copy', 's', 'Kurulum kodunu kopyala', 'data-copy', 'act')}
         ${btnRow('send', 's', 'Deneme bildirimi', 'data-test')}
         ${btnRow('trash', 's', 'Kaydı kaldır', 'data-unsub', 'danger')}
         <pre class="code" id="subjson" hidden>${S.vapid ? esc(setupCode(sub)) : ''}</pre>`}
     </div>
+    ${sub && S.notifDirty ? '<div class="banner" style="margin-top:8px"><span>⚠️</span><span class="grow small">Saat ya da ad değişti. <b>Kurulum kodunu kopyala</b> ve GitHub\'da PUSH_CONFIG değerini güncelle, yoksa eski saatte gelir.</span></div>' : ''}
     <div class="set-f">${!isStandalone() ? 'Bildirim için uygulamayı ana ekrandan açman gerekir: Safari → Paylaş → Ana Ekrana Ekle.' : sub ? 'Kodu GitHub\'da PUSH_CONFIG gizli değerine yapıştır. Bir kere yeterli; kod gizlidir, paylaşma.' : `İzin durumu: ${perm}`}</div>
 
     <div class="set-h">Yedekleme</div>
@@ -674,16 +717,22 @@ V.ayarlar = async el => {
     <div class="about">YKS Koçum · sürüm ${window.APP_VERSION || ''}</div>`;
 
   el.onchange = async e => {
+    const nt = e.target.closest('[data-notif]');
+    if (nt) { S.settings.notif = { ...S.settings.notif, [nt.dataset.notif]: nt.value }; if (sub) S.notifDirty = true; await save(); render(); toast('Saat kaydedildi'); return; }
+    const nm = e.target.closest('[data-name]');
+    if (nm) { S.settings.name = nm.value.trim() || 'Şef'; if (sub) S.notifDirty = true; await save(); render(); toast('Ad kaydedildi'); return; }
     const s = e.target.closest('[data-set]'); if (!s) return;
     if (s.dataset.set === 'start' && s.value) S.settings.start = s.value;
     if (s.dataset.set === 'rev') S.settings.rev = +s.value;
     await save(); buildCal(); render(); toast('Program güncellendi');
   };
   el.onclick = async e => {
-    const tb = e.target.closest('[data-theme]');
-    if (tb) { S.settings.theme = tb.dataset.theme; await save(); applyTheme(); render(); return; }
+    const tb = e.target.closest("[data-themepick]");
+    if (tb) { S.settings.theme = tb.dataset.themepick; await save(); applyTheme(); render(); return; }
+    const ac = e.target.closest('[data-accent]');
+    if (ac) { S.settings.accent = ac.dataset.accent; await save(); applyTheme(); render(); return; }
     if (e.target.closest('[data-push]')) return enablePush().catch(err => alert('Bildirim açılamadı: ' + err.message));
-    if (e.target.closest('[data-copy]')) { await navigator.clipboard.writeText($('#subjson').textContent).then(() => toast('Kopyalandı'), () => toast('Kopyalanamadı')); return; }
+    if (e.target.closest('[data-copy]')) { await navigator.clipboard.writeText($('#subjson').textContent).then(async () => { toast('Kopyalandı'); S.notifDirty = false; await save(); render(); }, () => toast('Kopyalanamadı')); return; }
     if (e.target.closest('[data-test]')) { const reg = await navigator.serviceWorker.ready; reg.showNotification('YKS Koçum', { body: 'Bildirimler çalışıyor 👍', icon: 'icons/icon-192.png' }); return; }
     if (e.target.closest('[data-unsub]')) { if (!confirm('Bildirim kaydı kaldırılsın mı?')) return; const s = await getSubscription(); if (s) await s.unsubscribe(); render(); return; }
     if (e.target.closest('[data-export]')) return exportData();
@@ -702,7 +751,8 @@ function applyTheme() {
   const pref = (S && S.settings.theme) || 'system';
   const dark = pref === 'dark' || (pref === 'system' && darkMQ.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  localStorage.setItem('theme', pref);
+  document.documentElement.dataset.accent = (S && S.settings.accent) || 'bordo';
+  localStorage.setItem('theme', pref); localStorage.setItem('accent', document.documentElement.dataset.accent);
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = dark ? '#0e0e10' : '#f6f7f9';
 }
 darkMQ.addEventListener?.('change', () => applyTheme());
@@ -726,7 +776,7 @@ async function render() {
 async function boot() {
   await DB.open();
   S = (await DB.get('kv', 'state')) || defaultState();
-  S.settings ||= defaultState().settings; S.done ||= {}; S.stats ||= {}; S.time ||= {};
+  S.settings = { ...defaultState().settings, ...(S.settings || {}) }; S.done ||= {}; S.stats ||= {}; S.time ||= {};
   await save();
   buildCal();
   applyTheme();

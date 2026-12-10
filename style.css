@@ -242,3 +242,21 @@ html[data-theme="dark"] .seg button.on { background: #3a3a40; }
 .status-dot.on { background: #34a853; }
 .set pre.code { margin: 0 14px 10px; }
 .about { text-align: center; color: var(--muted); font-size: 12px; margin: 26px 0 8px; }
+
+/* Vurgu renkleri */
+html[data-accent="orman"] { --blue: #2f5d4a; --blue-soft: #e8f0ec; }
+html[data-accent="lacivert"] { --blue: #2c3e66; --blue-soft: #e9edf5; }
+html[data-accent="bakir"] { --blue: #8a5a2b; --blue-soft: #f4ede5; }
+html[data-theme="dark"][data-accent="orman"] { --blue: #5a9a7d; --blue-soft: #16251f; }
+html[data-theme="dark"][data-accent="lacivert"] { --blue: #6f86bd; --blue-soft: #161d2c; }
+html[data-theme="dark"][data-accent="bakir"] { --blue: #c08a55; --blue-soft: #2a1f14; }
+#tabs a.on { box-shadow: 0 6px 14px color-mix(in srgb, var(--blue) 35%, transparent); }
+#timerbar { box-shadow: 0 6px 20px color-mix(in srgb, var(--blue) 35%, transparent); }
+.swatches { display: flex; gap: 10px; }
+.sw { border: 0; background: none; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; color: var(--muted); font: inherit; }
+.sw span { width: 30px; height: 30px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 2px rgba(255,255,255,.25); }
+.sw.on span { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--c); }
+.sw small { font-size: 11px; } .sw.on small { color: var(--ink); font-weight: 600; }
+.set-row input.txt { width: 45%; flex: none; border: 0; background: var(--card-2); border-radius: 8px; padding: 7px 10px; text-align: right; font-size: 15px; }
+.banner { display: flex; gap: 10px; align-items: center; background: var(--warn-soft); border: 1px solid #fde68a; border-radius: 14px; padding: 10px 12px; margin: 0 0 12px; }
+html[data-theme="dark"] .banner { border-color: #5a4512; }
