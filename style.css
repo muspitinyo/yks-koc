@@ -158,3 +158,20 @@ body:has(#timerbar) main { padding-bottom: calc(150px + var(--safe-b)); }
 .cards .sec-s { font-size: 14px; line-height: 1.4; margin-top: 3px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .cards .sec[open] .sec-s { -webkit-line-clamp: unset; }
 .cards .chev { font-size: 26px; }
+
+/* Program: hafta kartları ve sade gün satırları */
+.cards .wk { min-height: 0; }
+.wk .progress { display: block; height: 6px; margin: 8px 0 4px; }
+.wk .progress > span { display: block; height: 100%; background: var(--blue); border-radius: 99px; }
+.wk.now { border: 2px solid var(--blue); }
+.wk .tag { vertical-align: middle; margin-left: 4px; }
+.daylist { background: #fff; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+.drow { display: flex; align-items: center; gap: 14px; padding: 12px 14px; color: inherit; text-decoration: none; }
+.drow + .drow { border-top: 1px solid var(--line); }
+.dnum { width: 44px; height: 44px; flex: none; border-radius: 12px; background: #f3f4f6; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; }
+.dnum b { font: 700 18px Arial, sans-serif; } .dnum small { font-size: 11px; color: var(--muted); }
+.is-today .dnum { background: var(--blue); color: #fff; } .is-today .dnum small { color: #dbe5ff; }
+.dname { font-weight: 600; font-size: 16px; }
+.dst { font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 99px; }
+.dst.ok { background: var(--ok-soft); color: var(--ok); } .dst.miss { background: var(--bad-soft); color: var(--bad); } .dst.today { background: var(--blue-soft); color: var(--blue); }
+.drow .chev { font-size: 22px; }

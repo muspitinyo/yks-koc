@@ -402,34 +402,65 @@ V.bugun = async el => {
   bindTasks(el, today, () => render());
 };
 
-V.program = async el => {
-  const today = todayStr();
+function programWeeks() {
   const weeks = [];
   for (const it of CAL.days) {
     const w = weekOf(it.date);
-    let g = weeks.find(x => x.end === w.end); if (!g) weeks.push(g = { ...w, days: [] });
+    let g = weeks.find(x => x.end === w.end); if (!g) weeks.push(g = { ...w, days: [], no: weeks.length + 1 });
     g.days.push(it);
   }
+  return weeks;
+}
+
+V.program = async el => {
+  const today = todayStr();
+  const weeks = programWeeks();
   el.innerHTML = `<h1>Program</h1>
-    <p class="muted small">${fmtLong(S.settings.start)} → ${fmtLong(CAL.end)} · ${PROGRAM.length} ders günü, her gün 180 dk. Güne dokun, görevlerini gör.</p>
-    ${weeks.map((w, i) => `<div class="week"><div class="row between"><h3>${i + 1}. hafta</h3><a class="small" href="#/hafta/${w.end}">Haftalık tekrar →</a></div>
-      ${w.days.map(it => {
-        const ts = tasksOf(it); const c = dayComplete(it.date);
-        const doneN = ts.filter(t => S.done[t.id]).length;
-        const sub = it.type === 'ders' ? `${ts[1].konu} · ${ts[2].konu}` : 'Kendi tekrarın';
-        const st = it.date > today ? '' : c ? '<span class="d-c">✓</span>' : `<span class="${doneN === ts.length ? 'd-c' : 'y-c'}">${doneN}/${ts.length}</span>`;
-        return `<a class="day ${it.date === today ? 'today' : ''} ${it.type === 'tekrar' ? 'rev' : ''}" href="#/gun/${it.date}">
-          <div class="dt">${fmtShort(it.date)}<small>${GUN_KISA[parseD(it.date).getDay()]}</small></div>
-          <div class="grow"><b>${it.type === 'ders' ? `Ders ${it.n}` : `Tekrar günü ${it.k}`}</b><div class="small muted">${esc(sub)}</div></div>
-          <div class="st">${st}</div></a>`;
-      }).join('')}</div>`).join('')}`;
+    <p class="muted small" style="margin:4px 0 14px">${fmtShort(S.settings.start)} – ${fmtShort(CAL.end)} · ${PROGRAM.length} ders günü</p>
+    <div class="cards">${weeks.map(w => {
+      const first = w.days[0].date, last = w.days[w.days.length - 1].date;
+      const ts = w.days.flatMap(tasksOf); const doneN = ts.filter(t => S.done[t.id]).length;
+      const lessons = w.days.filter(d => d.type === 'ders').map(d => d.n);
+      const isNow = today >= w.start && today <= w.end;
+      const allDone = doneN === ts.length;
+      return `<a class="sec-row wk ${isNow ? 'now' : ''}" href="#/haftaprog/${w.end}">
+        <span class="sec-ic">${allDone ? '✅' : isNow ? '📍' : last < today ? '⏳' : '📘'}</span>
+        <span class="grow"><span class="sec-t">${w.no}. hafta ${isNow ? '<span class="tag">Bu hafta</span>' : ''}</span>
+          <span class="sec-s">${fmtShort(first)} – ${fmtShort(last)} · Ders ${lessons[0]}${lessons.length > 1 ? `–${lessons[lessons.length - 1]}` : ''}</span>
+          <span class="progress"><span style="width:${Math.round(doneN / ts.length * 100)}%"></span></span>
+          <span class="sec-s">${doneN}/${ts.length} görev</span></span>
+        <span class="chev">›</span></a>`;
+    }).join('')}</div>`;
+};
+
+V.haftaprog = async (el, end) => {
+  const today = todayStr();
+  const w = programWeeks().find(x => x.end === weekOf(end).end);
+  if (!w) { location.hash = '#/program'; return; }
+  el.innerHTML = `<a class="back" href="#/program">‹ Program</a>
+    <h1>${w.no}. hafta</h1>
+    <p class="muted small" style="margin:4px 0 14px">${fmtLong(w.days[0].date)} – ${fmtLong(w.days[w.days.length - 1].date)}</p>
+    <div class="daylist">${w.days.map(it => {
+      const ts = tasksOf(it); const c = dayComplete(it.date);
+      const doneN = ts.filter(t => S.done[t.id]).length;
+      const d = parseD(it.date);
+      let st = '';
+      if (it.date === today) st = '<span class="dst today">Bugün</span>';
+      else if (c || doneN === ts.length) st = '<span class="dst ok">✓</span>';
+      else if (it.date < today) st = `<span class="dst miss">${doneN}/${ts.length}</span>`;
+      return `<a class="drow ${it.date === today ? 'is-today' : ''}" href="#/gun/${it.date}">
+        <span class="dnum"><b>${d.getDate()}</b><small>${GUN_KISA[d.getDay()]}</small></span>
+        <span class="grow dname">${it.type === 'ders' ? `Ders ${it.n}` : '🔁 Tekrar günü'}</span>
+        ${st}<span class="chev">›</span></a>`;
+    }).join('')}</div>
+    <a class="btn ghost block" style="margin-top:14px" href="#/hafta/${w.end}">📊 Haftalık tekrar ekranı</a>`;
 };
 
 V.gun = async (el, date) => {
   const it = CAL.byDate[date];
   const ts = tasksOnDate(date);
   const rows = statsByTopic(date, date);
-  el.innerHTML = `<a class="back" href="#/program">‹ Program</a>
+  el.innerHTML = `<a class="back" href="#/haftaprog/${date}">‹ Hafta</a>
     <h1>${it ? (it.type === 'ders' ? `Ders ${it.n}` : `Tekrar günü ${it.k}`) : 'Gün'}</h1>
     <p class="muted">${fmtLong(date)}${it && it.type === 'ders' ? ' · 180 dk' : ''}</p>
     ${date > todayStr() ? '<div class="card warn small">Bu gün henüz gelmedi. Önden çalıştıysan işaretleyebilirsin.</div>' : ''}
@@ -650,9 +681,9 @@ V.ayarlar = async el => {
 async function render() {
   const h = location.hash.replace(/^#\/?/, '');
   const [route, arg] = h.split('/');
-  const map = { '': 'bugun', program: 'program', gun: 'gun', hafta: 'hafta', yanlislar: 'yanlislar', notlar: 'notlar', not: 'not', ayarlar: 'ayarlar' };
+  const map = { '': 'bugun', program: 'program', gun: 'gun', hafta: 'hafta', haftaprog: 'haftaprog', yanlislar: 'yanlislar', notlar: 'notlar', not: 'not', ayarlar: 'ayarlar' };
   const name = map[route] || 'bugun';
-  const tab = { gun: 'program', hafta: 'program', not: 'notlar' }[name] || name;
+  const tab = { gun: 'program', hafta: 'program', haftaprog: 'program', not: 'notlar' }[name] || name;
   $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const old = $('#app'); const el = old.cloneNode(false); old.replaceWith(el); // eski dinleyicileri temizler
   const dateArg = arg && /^\d{4}-\d{2}-\d{2}$/.test(arg) ? arg : todayStr();
