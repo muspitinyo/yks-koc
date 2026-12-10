@@ -693,11 +693,11 @@ V.ayarlar = async el => {
       ${row('bell', 'r', 'Durum', `<span class="val"><span class="status-dot ${sub ? 'on' : ''}"></span>${sub ? 'Açık' : perm === 'granted' ? 'İzin var, kurulum eksik' : 'Kapalı'}</span>`)}
       ${row('sun', 'o', 'Sabah: çalışmaya başla', `<select data-notif="sabah">${TIMES.map(t => `<option ${S.settings.notif.sabah === t ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
       ${row('moon', 's', 'Akşam: notunu yaz', `<select data-notif="aksam">${TIMES.map(t => `<option ${S.settings.notif.aksam === t ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
-      ${!sub ? btnRow('bell', 'r', 'Bildirimleri aç', 'data-push', 'act') : `
-        ${btnRow('copy', 's', 'Kurulum kodunu kopyala', 'data-copy', 'act')}
-        ${btnRow('send', 's', 'Deneme bildirimi', 'data-test')}
+      ${!sub ? btnRow('bell', 'r', '1. adım: Bildirimleri aç', 'data-push', 'act') : ''}
+      ${btnRow('copy', 's', sub ? 'Kurulum kodunu kopyala' : '2. adım: Kurulum kodunu kopyala', 'data-copy', sub ? 'act' : '')}
+      ${sub ? `${btnRow('send', 's', 'Deneme bildirimi', 'data-test')}
         ${btnRow('trash', 's', 'Kaydı kaldır', 'data-unsub', 'danger')}
-        <pre class="code" id="subjson" hidden>${S.vapid ? esc(setupCode(sub)) : ''}</pre>`}
+        <textarea class="code" id="subjson" readonly rows="3">${S.vapid ? esc(setupCode(sub)) : ''}</textarea>` : ''}
     </div>
     ${sub && S.notifDirty ? '<div class="banner" style="margin-top:8px"><span>⚠️</span><span class="grow small">Saat ya da ad değişti. <b>Kurulum kodunu kopyala</b> ve GitHub\'da PUSH_CONFIG değerini güncelle, yoksa eski saatte gelir.</span></div>' : ''}
     <div class="set-f">${!isStandalone() ? 'Bildirim için uygulamayı ana ekrandan açman gerekir: Safari → Paylaş → Ana Ekrana Ekle.' : sub ? 'Kodu GitHub\'da PUSH_CONFIG gizli değerine yapıştır. Bir kere yeterli; kod gizlidir, paylaşma.' : `İzin durumu: ${perm}`}</div>
@@ -732,7 +732,8 @@ V.ayarlar = async el => {
     const ac = e.target.closest('[data-accent]');
     if (ac) { S.settings.accent = ac.dataset.accent; await save(); applyTheme(); render(); return; }
     if (e.target.closest('[data-push]')) return enablePush().catch(err => alert('Bildirim açılamadı: ' + err.message));
-    if (e.target.closest('[data-copy]')) { await navigator.clipboard.writeText($('#subjson').textContent).then(async () => { toast('Kopyalandı'); S.notifDirty = false; await save(); render(); }, () => toast('Kopyalanamadı')); return; }
+    if (e.target.closest('[data-copy]') && !$('#subjson')) { toast('Önce 1. adım: Bildirimleri aç'); return; }
+    if (e.target.closest('[data-copy]')) { const ta = $('#subjson'); ta.select(); await navigator.clipboard.writeText(ta.value).then(async () => { toast('Kopyalandı'); S.notifDirty = false; await save(); render(); }, () => toast('Kopyalanamadı: kutudaki kodu basılı tutup kopyala')); return; }
     if (e.target.closest('[data-test]')) { const reg = await navigator.serviceWorker.ready; reg.showNotification('YKS Koçum', { body: 'Bildirimler çalışıyor 👍', icon: 'icons/icon-192.png' }); return; }
     if (e.target.closest('[data-unsub]')) { if (!confirm('Bildirim kaydı kaldırılsın mı?')) return; const s = await getSubscription(); if (s) await s.unsubscribe(); render(); return; }
     if (e.target.closest('[data-export]')) return exportData();

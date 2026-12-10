@@ -260,3 +260,4 @@ html[data-theme="dark"][data-accent="bakir"] { --blue: #c08a55; --blue-soft: #2a
 .set-row input.txt { width: 45%; flex: none; border: 0; background: var(--card-2); border-radius: 8px; padding: 7px 10px; text-align: right; font-size: 15px; }
 .banner { display: flex; gap: 10px; align-items: center; background: var(--warn-soft); border: 1px solid #fde68a; border-radius: 14px; padding: 10px 12px; margin: 0 0 12px; }
 html[data-theme="dark"] .banner { border-color: #5a4512; }
+textarea.code { display: block; width: calc(100% - 28px); margin: 0 14px 12px; min-height: 64px; font: 11px/1.4 ui-monospace, Menlo, monospace; background: var(--card-2); border: 0; border-radius: 8px; padding: 8px; color: var(--muted); resize: none; }
