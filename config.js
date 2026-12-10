@@ -7,5 +7,3 @@ window.CONFIG = {
   DEFAULT_REV: 0 // 0 = Pazar, 6 = Cumartesi
 };
 window.APP_VERSION = '1.0';
-
-};
