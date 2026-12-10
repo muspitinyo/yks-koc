@@ -89,12 +89,14 @@ function tasksOf(it) {
 }
 const tasksOnDate = d => (CAL.byDate[d] ? tasksOf(CAL.byDate[d]) : []);
 // Bugüne kadar yapılmamış, önceki günlerden devreden görevler
-const carried = d => Object.values(CAL.tasks).filter(t => t.date < d && (!S.done[t.id] || S.done[t.id] >= d));
+// Yanlış defteri devretmez (Şef'in kararı); diğer bloklar bitene kadar devreder.
+const rollsOver = t => t.konu !== 'Yanlış defteri';
+const carried = d => Object.values(CAL.tasks).filter(t => t.date < d && rollsOver(t) && (!S.done[t.id] || S.done[t.id] >= d));
 // Bir gün serisini sayar: o güne kadar planlanmış bütün görevler o günün sonunda bitmişse
 function dayComplete(d) {
   if (d < S.settings.start || d > CAL.end) return null; // program dışı: nötr
   for (const t of Object.values(CAL.tasks)) {
-    if (t.date > d) continue;
+    if (t.date > d || (t.date < d && !rollsOver(t))) continue;
     const dd = S.done[t.id];
     if (!dd || dd > d) return false;
   }
@@ -179,7 +181,7 @@ function thumbsHtml(list, withCap = true) {
 }
 function taskCard(t, viewDate, opts = {}) {
   const doneOn = S.done[t.id];
-  const late = !doneOn && t.date < viewDate;
+  const late = !doneOn && t.date < viewDate && rollsOver(t);
   const st = statsFor(viewDate, t.id);
   const meta = [t.dk ? `${t.dk} dk` : '', t.alan].filter(Boolean).join(' · ');
   return `<div class="task ${doneOn ? 'done' : ''} ${late ? 'late' : ''}" data-task="${t.id}">
