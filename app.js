@@ -716,11 +716,16 @@ V.ayarlar = async el => {
 
     <div class="about">YKS Koçum · sürüm ${window.APP_VERSION || ''}</div>`;
 
+  el.oninput = e => {
+    const nm = e.target.closest('[data-name]'); if (!nm) return;
+    S.settings.name = nm.value.trim() || 'Şef'; if (sub) S.notifDirty = true; save();
+    const ta = $('#subjson'); if (ta && sub && S.vapid) ta.value = setupCode(sub);
+  };
   el.onchange = async e => {
     const nt = e.target.closest('[data-notif]');
     if (nt) { S.settings.notif = { ...S.settings.notif, [nt.dataset.notif]: nt.value }; if (sub) S.notifDirty = true; await save(); render(); toast('Saat kaydedildi'); return; }
     const nm = e.target.closest('[data-name]');
-    if (nm) { S.settings.name = nm.value.trim() || 'Şef'; if (sub) S.notifDirty = true; await save(); render(); toast('Ad kaydedildi'); return; }
+    if (nm) { toast('Ad kaydedildi'); return; }
     const s = e.target.closest('[data-set]'); if (!s) return;
     if (s.dataset.set === 'start' && s.value) S.settings.start = s.value;
     if (s.dataset.set === 'rev') S.settings.rev = +s.value;
@@ -733,7 +738,10 @@ V.ayarlar = async el => {
     if (ac) { S.settings.accent = ac.dataset.accentpick; await save(); applyTheme(); render(); return; }
     if (e.target.closest('[data-push]')) return enablePush().catch(err => alert('Bildirim açılamadı: ' + err.message));
     if (e.target.closest('[data-copy]') && !$('#subjson')) { toast('Önce 1. adım: Bildirimleri aç'); return; }
-    if (e.target.closest('[data-copy]')) { const ta = $('#subjson'); ta.select(); await navigator.clipboard.writeText(ta.value).then(async () => { toast('Kopyalandı'); S.notifDirty = false; await save(); render(); }, () => toast('Kopyalanamadı: kutudaki kodu basılı tutup kopyala')); return; }
+    if (e.target.closest('[data-copy]')) {
+      const nmIn = $('[data-name]', el); if (nmIn) S.settings.name = nmIn.value.trim() || 'Şef';
+      const ta = $('#subjson'); const cur = await getSubscription(); ta.value = setupCode(cur); ta.select();
+      await navigator.clipboard.writeText(ta.value).then(async () => { toast('Kopyalandı'); S.notifDirty = false; await save(); render(); }, () => toast('Kopyalanamadı: kutudaki kodu basılı tutup kopyala')); return; }
     if (e.target.closest('[data-test]')) { const reg = await navigator.serviceWorker.ready; reg.showNotification('YKS Koçum', { body: 'Bildirimler çalışıyor 👍', icon: 'icons/icon-192.png' }); return; }
     if (e.target.closest('[data-unsub]')) { if (!confirm('Bildirim kaydı kaldırılsın mı?')) return; const s = await getSubscription(); if (s) await s.unsubscribe(); render(); return; }
     if (e.target.closest('[data-export]')) return exportData();
